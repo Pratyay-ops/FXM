@@ -216,7 +216,8 @@ export async function stubNetwork(
   const app = new URL(test.info().project.use.baseURL ?? 'http://localhost/')
   await page.route(
     // This machine's other servers (a redirect target, `startRedirectTarget`, or `local`) answer themselves.
-    (url) => url.origin !== app.origin && url.hostname !== '127.0.0.1' && !local.includes(url.origin),
+    (url) =>
+      url.origin !== app.origin && url.hostname !== '127.0.0.1' && !local.includes(url.origin),
     async (route) => {
       const request = route.request()
       if (hold?.(request) === true) return

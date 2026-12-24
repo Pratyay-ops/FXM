@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { expect, type Page, test } from '@playwright/test'
 import { createFakeNetwork } from '../../src/app/services/testing/fake-network'
 import { flacFile } from '../../src/features/local-files/testing/audio-files'
-import { FIXTURES, refuseLite, stubNetwork } from '../fake-services'
+import { FIXTURES, installFakePickers, refuseLite, stubNetwork } from '../fake-services'
 import { type MediaRecord, nowPlaying, trackMediaElements } from '../playing'
 
 // A download in its original format (stage 4.1), in the Free tier, where Internet Archive's files
@@ -80,6 +80,7 @@ test('downloads a song in its original format, and plays it from the device', as
   await stubNetwork(page, network)
   // Lite's check fails, as where YouTube doesn't answer the sandbox document: the Free tier.
   await refuseLite(page)
+  await installFakePickers(page)
   await trackMediaElements(page)
 
   await page.goto('search?q=nine%20inch%20nails%20ghosts')
@@ -100,6 +101,12 @@ test('downloads a song in its original format, and plays it from the device', as
   expect(await storedFiles(page)).toEqual([
     { size: FLAC.length, sha256: createHash('sha256').update(FLAC).digest('hex'), magic: 'fLaC' },
   ])
+  // Original's file type is known only once downloaded, so the dialog asks for Save to pick a file.
+  await expect(dialog.getByRole('status')).toContainText(
+    'Press Save to choose where its file goes.',
+  )
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden({ timeout: 15_000 })
 
   // Internet Archive stops answering: the song plays from the copy on the device.
   await page.route('https://archive.org/download/**', (route) =>
