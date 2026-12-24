@@ -7,6 +7,10 @@ import { privacyLiteCheck } from '../lib/tiers'
 /** " (coming soon)" after anything AVAILABLE in src/config.ts doesn't mark as released. */
 const soon = (released: boolean) => (released ? '' : ' (coming soon)')
 
+/** How often the Android app asks GitHub for a new version of itself (stage 6.6). */
+const androidUpdateCheck =
+  "asks GitHub's API whether a new version of FXM is out, about once a day (an hour after a check that failed) and whenever you tap Check now, and only tells you. You can turn the daily check off in its Settings, under About"
+
 /**
  * After "your Spotify account": the account sync is experimental once it is out, tested only with
  * a stand-in for Spotify (SPOTIFY_ACCOUNT_NOTE in src/lib/tiers.ts), and coming soon before.
@@ -20,11 +24,22 @@ interface Service {
   use: string
 }
 
+// What the apps ask GitHub for by themselves, with no setting to turn on: the desktop app once it
+// is out (stage 7.5), and the Android app, named as coming until it is (stage 6.6).
+const appUpdateChecks = [
+  AVAILABLE.desktop
+    ? "The desktop app: when it starts and once a day while it runs, it checks the latest FXM release on GitHub (github.com, which sends it on to GitHub's download server) for a new version, and downloads an update only after you accept it."
+    : '',
+  `The Android app from GitHub Releases${soon(AVAILABLE.android)} ${androidUpdateCheck}. With each check, GitHub receives your IP address and the app's WebView User-Agent, which names the Android version and often the phone model, and nothing from your library.`,
+].filter((sentence) => sentence !== '')
+const githubSync =
+  "If you turn on sync in the app's settings: your library, your settings and the plays of the last 90 days, kept in a secret gist on your own GitHub account with a token you create. GitHub keeps every earlier version of the gist, so together they hold every play synced since you turned sync on, and what you removed since. GitHub doesn't list or search secret gists, but anyone who has the link can open one and its earlier versions. Whenever the Spotify integration is on, also the Spotify key files above, which GitHub hosts (raw.githubusercontent.com)."
+
 const services: Service[] = [
   {
     name: 'YouTube',
     url: 'https://www.youtube.com',
-    use: `YouTube Music and YouTube: search, song and video details, audio, the playlists you import, recommendations for your home feed${soon(AVAILABLE.homeFeed)} (YouTube Music radio, started from the artists you pick and the songs you play), and the songs autoplay adds when your queue runs low${soon(AVAILABLE.radio)}. ${privacyLiteCheck(AVAILABLE.lite)} Only while one of FXM's experimental ways of playing YouTube songs is switched on (they ship switched off), also Google's BotGuard service, to get the token YouTube asks for before it plays a song.`,
+    use: `YouTube Music and YouTube: search, song and video details, audio, the playlists you import, recommendations for your home feed${soon(AVAILABLE.homeFeed)} (YouTube Music radio, started from the artists you pick and the songs you play), and the songs autoplay adds when your queue runs low${soon(AVAILABLE.radio)}. ${privacyLiteCheck(AVAILABLE.lite)} Only while one of FXM's experimental ways of playing YouTube songs is switched on (they ship switched off), also Google's BotGuard service, to get the token YouTube asks for before it plays a song. If you separately opt in to YouTube Music account sync in FXM Connect, the extension reads your normal browser profile's music.youtube.com cookies inside its background, uses them in memory for authenticated YouTube Music library reads, and returns only normalized metadata to the FXM page. The cookies are sent to YouTube as part of those requests; they are not exposed to the FXM page, stored by FXM, or sent to an FXM server. The experimental, read-only import is Liked Music, your library playlists, saved albums and followed artists; it does not include watch history, ordinary YouTube likes, Shorts or a separate complete Songs list.`,
   },
   {
     name: 'Spotify',
@@ -81,16 +96,28 @@ const services: Service[] = [
   {
     name: 'GitHub',
     url: 'https://github.com',
-    use: "If you turn on sync in the app's settings: your library, your settings and the plays of the last 90 days, kept in a secret gist on your own GitHub account with a token you create. GitHub keeps every earlier version of the gist, so together they hold every play synced since you turned sync on, and what you removed since. GitHub doesn't list or search secret gists, but anyone who has the link can open one and its earlier versions. Whenever the Spotify integration is on, also the Spotify key files above, which GitHub hosts (raw.githubusercontent.com).",
+    use: [...appUpdateChecks, githubSync].join(' '),
   },
 ]
 
-const cookies = `FXM doesn't set cookies or use them to follow you. If you connect your Spotify account${accountSync}, FXM uses your Spotify login as described in`
+const cookies = `FXM doesn't set cookies or use them to follow you. If you connect your Spotify account${accountSync}, or opt in to YouTube Music account sync in FXM Connect, your browser uses the relevant service cookies for those requests as described in`
 const downloads = AVAILABLE.downloads
   ? 'So are your downloads.'
   : 'Downloads will be stored there too, once they arrive.'
 const spotifyLogin = `Connecting your Spotify account is optional${AVAILABLE.spotifyAccount ? ' and experimental: the sync has been tested with a stand-in for Spotify, not yet with real accounts' : ' and coming soon'}. If you do, FXM uses your Spotify login to get an access token from Spotify.`
-const updates = `The desktop and Android apps${soon(AVAILABLE.desktop || AVAILABLE.android)} also check GitHub for updates. When they start, they fetch FXM's YouTube settings file from this website, and download FXM's signed YouTube code from it too, so YouTube keeps working between app releases. That code is checked against FXM's signature before it runs.`
+// Which apps are out decides who "they" are: an app that isn't out is named as coming.
+const updatingApps =
+  AVAILABLE.desktop && AVAILABLE.android
+    ? 'The desktop and Android apps'
+    : AVAILABLE.desktop
+      ? 'The desktop app, and the Android app once it is out,'
+      : AVAILABLE.android
+        ? 'The Android app, and the desktop app once it is out,'
+        : 'The desktop and Android apps (coming soon)'
+const desktopChecks = AVAILABLE.desktop
+  ? ' The desktop app checks when it starts and once a day while it runs, and an hour after a check that failed, say while offline.'
+  : ''
+const updates = `${updatingApps} also check GitHub for updates: the Android app ${androidUpdateCheck}.${desktopChecks} When they start, they fetch FXM's YouTube settings file from this website, and download FXM's signed YouTube code from it too, so YouTube keeps working between app releases. That code is checked against FXM's signature before it runs.`
 const embeds = `Other websites can show an FXM player for a song, an album or a playlist${soon(AVAILABLE.embed)}. The player runs in your browser, like the web app. As soon as the page shows it, even before you press play, your browser loads what it shows from its source: the details and cover art, and for YouTube a check that it can reach YouTube Music. So that source, such as YouTube, receives your IP address and which song, album or playlist the player shows, even if you have never used FXM. FXM doesn't see it. The website that shows the player can start or pause it and learns what it plays, as with any embedded player.`
 const connectInstall = privacyInstall(AVAILABLE.firefox)
 const connectUpdates = privacyUpdateCheck(AVAILABLE.firefox)
@@ -105,7 +132,7 @@ const plugins =
   description="FXM has no analytics, no accounts and no servers, and sets no cookies. Your library stays on your device unless you turn on sync or scrobbling, and your searches and plays go straight to the services that answer them. Here is which services, and why."
   heading="Privacy"
   lead="FXM is built so that there is nothing to collect: no analytics, no accounts, no cookies set by FXM and no FXM servers. Your library, history and settings stay on your device unless you turn on sync or scrobbling, and what you search for and play goes straight from your device to the services that answer it."
-  updated="2026-10-26"
+  updated="2026-10-31"
 >
   <h2>The short version</h2>
   <ul>
@@ -120,7 +147,9 @@ const plugins =
     <li>
       <strong>No cookies set by FXM.</strong>
       {cookies}
-      <a href="#spotify-login">Your Spotify login</a>.
+      <a href="#spotify-login">Your Spotify login</a>
+      and
+      <a href="#youtube-music-login">Your YouTube Music library</a>.
     </li>
     <li>
       <strong>No FXM servers.</strong>
@@ -186,8 +215,18 @@ const plugins =
       request. FXM Connect never reads or stores them.
     </li>
     <li>
-      In the desktop and Android apps, once they can connect an account, you sign in on Spotify's
-      own login page, in a window of the app. Your login stays on your device, in protected storage.
+      In the Android app{soon(AVAILABLE.android)}, you sign in on Spotify's own login page, in a
+      window of the app that keeps its cookies apart from everything else in FXM. FXM keeps the
+      login cookie Spotify gives that window, encrypted with a key that never leaves your phone's
+      keystore, and sends it only with that one token request. It is never backed up or shared.
+      Everything else the window holds, its other cookies and its cache, is deleted when it closes.
+      Google and Facebook don't allow signing in inside an app: there, sign in with your email
+      address and a Spotify password. The login page is Spotify's, and loads what Spotify's login
+      page loads.
+    </li>
+    <li>
+      In the desktop app, once it can connect an account, you sign in on Spotify's own login page,
+      in a window of the app. Your login stays on your device, in protected storage.
     </li>
   </ul>
   <p>
@@ -206,7 +245,29 @@ const plugins =
     Disconnecting in Settings removes the token from FXM at once and stops the sync. The copies stay
     in your library unless you choose to remove them; removing them doesn't remove them from a sync
     gist's earlier versions. To stop FXM Connect from using your login at all, also turn its option
-    off.
+    off. In the Android app{soon(AVAILABLE.android)}, disconnecting also logs out: FXM deletes the
+    login it kept and its login window's cookies, and tells you if it couldn't, so you can try
+    again.
+  </p>
+
+  <h2 id="youtube-music-login">Your YouTube Music library</h2>
+  <p>
+    YouTube Music account sync is optional and experimental. In FXM Connect's options, turn on
+    <strong>Use my YouTube Music login from this browser</strong>. FXM Connect then asks for the
+    optional browser <code>cookies</code> permission. It reads cookies for
+    <code>music.youtube.com</code>
+    only in the extension background, and uses them in memory to authenticate its YouTube Music
+    reads. The cookies are sent to YouTube with those requests, but are never returned to FXM's
+    page, persisted by FXM, logged, or sent to an FXM server. The page receives normalized music
+    metadata only.
+  </p>
+  <p>
+    The import is read-only and currently covers Liked Music, your library playlists, saved albums
+    and followed artists. It does not import watch history, ordinary YouTube likes or Shorts, and
+    YouTube Music does not currently expose a reliable complete separate Songs list through this
+    interface. The interface used by FXM is unofficial and can change. Turning the option off
+    revokes the optional cookie permission and stops further reads; already imported local copies
+    remain in your FXM library.
   </p>
 
   <h2 id="fxm-connect">FXM Connect</h2>
@@ -232,6 +293,12 @@ const plugins =
       Its Spotify login option is off by default;
       <a href="#spotify-login">Your Spotify login</a>
       explains what it does when you turn it on.
+    </li>
+    <li>
+      Its YouTube Music login option is separately off by default and needs the optional
+      <code>cookies</code>
+      permission. <a href="#youtube-music-login">Your YouTube Music library</a> explains what it
+      reads and where the cookies stay.
     </li>
   </ul>
   <p>

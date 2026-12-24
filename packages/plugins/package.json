@@ -1,6 +1,6 @@
 {
   "name": "@fxm/plugins",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "FXM plugins: runtime-loadable sources and resolvers, checksummed, run in the isolated evaluator",
   "license": "Apache-2.0",
@@ -20,7 +20,7 @@
     "@noble/hashes": "^2.4.0"
   },
   "devDependencies": {
-    "playwright-core": "^1.64.0",
-    "rolldown": "^1.2.13"
+    "playwright-core": "^1.65.2",
+    "rolldown": "1.2.13"
   }
 }

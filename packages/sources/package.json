@@ -1,6 +1,6 @@
 {
   "name": "@fxm/sources",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "FXM metadata, audio, lyrics and recommendation providers (one folder per source)",
   "license": "Apache-2.0",
@@ -9,6 +9,7 @@
   "exports": {
     "./youtube/module/build": "./src/youtube/module/build.mjs",
     "./youtube/module/testing": "./src/youtube/module/testing.ts",
+    "./youtube/account": "./src/youtube/account.ts",
     "./*": "./src/*/index.ts"
   },
   "scripts": {
@@ -17,11 +18,11 @@
   "dependencies": {
     "@fxm/core": "workspace:*",
     "bgutils-js": "^4.0.3",
-    "youtubei.js": "^18.1.0"
+    "youtubei.js": "^18.3.0"
   },
   "devDependencies": {
     "googlevideo": "^4.1.1",
-    "playwright-core": "^1.64.0",
-    "vite": "^8.3.4"
+    "playwright-core": "^1.65.2",
+    "vite": "8.3.7"
   }
 }

@@ -11,6 +11,9 @@ export const REPOSITORY_URL = 'https://github.com/Pratyay-ops/FXM'
 /** The latest release: the FXM Connect zips today, the desktop app and the APK later. */
 export const RELEASES_URL = `${REPOSITORY_URL}/releases/latest`
 
+/** How to install the desktop app, and what to do when macOS or Windows warns about it. */
+export const DESKTOP_INSTALL_URL = `${REPOSITORY_URL}/blob/main/apps/desktop/INSTALL.md`
+
 /**
  * What is released, for the tier panels and the install guides. The landing page keeps the same
  * kind of map (`AVAILABLE` in `apps/site/src/config.ts`): a stage that ships one of these flips
@@ -25,10 +28,14 @@ export const RELEASED = {
   firefoxAddon: false,
   /** FXM Connect listed on Edge Add-ons: stage R.2, once its first version is published there. */
   edgeAddon: false,
-  /** The desktop app for macOS, Windows and Linux on GitHub Releases: stage 7.5. */
-  desktop: false,
-  /** The Android app (APK) on GitHub Releases: stage 6.6. */
-  android: false,
+  /**
+   * The desktop app for macOS, Windows and Linux on GitHub Releases: stage 7.5, shipped in v0.3.0.
+   */
+  desktop: true,
+  /**
+   * The Android app (APK) on GitHub Releases: stage 6.6, shipped in v0.3.0.
+   */
+  android: true,
   /**
    * Downloads, in the format the source has (the original file): stage 4.1, on with the app's
    * composition root (stage 2.9b). YouTube songs where their bytes are readable (FXM Connect,

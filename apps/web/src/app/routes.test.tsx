@@ -20,6 +20,12 @@ function shellAround(page: RouteObject, routeError = <RouteError />): RouteObjec
   ]
 }
 
+let flakyBroken = true
+function FlakyPage() {
+  if (flakyBroken) throw new Error('Flaky page')
+  return <h1>Recovered</h1>
+}
+
 describe('routes', () => {
   it.each([
     ['/', /^Good (morning|afternoon|evening)$/],
@@ -122,11 +128,7 @@ describe('routes', () => {
 
   it('shows a friendly error inside the shell and recovers on "Try again"', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    let broken = true
-    function FlakyPage() {
-      if (broken) throw new Error('Flaky page')
-      return <h1>Recovered</h1>
-    }
+    flakyBroken = true
     const { user } = renderApp('/', shellAround({ index: true, Component: FlakyPage }))
 
     expect(
@@ -135,7 +137,7 @@ describe('routes', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/Something went wrong/)
     expect(screen.getAllByRole('navigation', { name: 'Main' })).not.toHaveLength(0)
 
-    broken = false
+    flakyBroken = false
     await user.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Recovered' })).toBeInTheDocument()

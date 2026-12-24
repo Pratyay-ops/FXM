@@ -33,6 +33,12 @@ import { DownloadDialogHost } from './download-dialog-host'
 import type { DownloadDialogRequest } from './download-dialog-store'
 import { SAVE_ERROR_TEXT, setConverter, setDeviceSaver } from './save'
 
+function SaveMenuItemLabel({ row, onOpen }: { row: Track; onOpen: (chosen: Track) => void }) {
+  const item = useSaveMenuItem(onOpen)({ id: row.id, track: row })
+  const label = item !== undefined && !('kind' in item) ? item.label : 'none'
+  return <p data-testid={row.id}>{label}</p>
+}
+
 afterEach(() => {
   useConnection.setState(INITIAL_CONNECTION, true)
 })
@@ -410,6 +416,28 @@ describe('Download', { timeout: 30_000 }, () => {
     expect(within(dialog).getByRole('button', { name: 'Download' })).toBeEnabled()
   })
 
+  it('announces download progress phases politely without spamming percentages', async () => {
+    await withDownloads([], { run: false })
+    const song = track(1)
+    fakeSaver({ asks: true })
+    useQualityStore.getState().setDownloadFormat('wav')
+    const user = userEvent.setup()
+    render(<Harness request={{ tracks: [song] }} />)
+    const dialog = await screen.findByRole('dialog', { name: 'Download' })
+    await user.click(await within(dialog).findByRole('button', { name: 'Download' }))
+
+    const live = await waitFor(() => {
+      const region = dialog.querySelector('[aria-live="polite"]')
+      expect(region).not.toBeNull()
+      return region as HTMLElement
+    })
+    expect(live).toHaveAttribute('aria-atomic', 'true')
+    expect(live.textContent).toMatch(/^Downloading/u)
+    expect(live.textContent).not.toMatch(/\d+%/u)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  })
+
   it('cancels with Cancel: the download it started, and the place it picked', async () => {
     // No tab runs the queue: the download waits until it is cancelled.
     await withDownloads([], { run: false })
@@ -491,12 +519,7 @@ describe('Download from the menus', { timeout: 30_000 }, () => {
     await waitFor(async () => expect(await statusOf(track(1))).toBe('completed'))
 
     // Nor does a downloaded song offer Save to device there.
-    function Menu({ row }: { row: Track }) {
-      const item = useSaveMenuItem(() => {})({ id: row.id, track: row })
-      const label = item !== undefined && !('kind' in item) ? item.label : 'none'
-      return <p data-testid={row.id}>{label}</p>
-    }
-    render(<Menu row={track(2)} />)
+    render(<SaveMenuItemLabel row={track(2)} onOpen={() => {}} />)
     await waitFor(() => expect(screen.getByTestId(track(2).id)).toHaveTextContent('none'))
     act(() => useConnection.setState({ platform: 'web' }))
     await waitFor(() =>
@@ -704,15 +727,13 @@ describe('Save to device', { timeout: 30_000 }, () => {
   it('is in the menu of downloaded songs only', async () => {
     const song = await downloaded()
     const opened: Track[] = []
-    function Menu({ row }: { row: Track }) {
-      const item = useSaveMenuItem((chosen) => opened.push(chosen))({ id: row.id, track: row })
-      const label = item !== undefined && !('kind' in item) ? item.label : 'none'
-      return <p data-testid={row.id}>{label}</p>
+    const onOpen = (chosen: Track) => {
+      opened.push(chosen)
     }
     render(
       <>
-        <Menu row={song} />
-        <Menu row={track(5)} />
+        <SaveMenuItemLabel row={song} onOpen={onOpen} />
+        <SaveMenuItemLabel row={track(5)} onOpen={onOpen} />
       </>,
     )
     await waitFor(() => expect(screen.getByTestId(song.id)).toHaveTextContent('Save to device…'))

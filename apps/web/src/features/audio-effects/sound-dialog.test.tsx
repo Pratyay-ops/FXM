@@ -21,7 +21,9 @@ describe('the Sound dialog', () => {
   it('opens from the player bar', async () => {
     setupTestPlayback()
     const { user } = renderApp('/settings')
-    await user.click(await screen.findByRole('button', { name: 'Sound' }))
+    const button = await screen.findByRole('button', { name: 'Sound' })
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog')
+    await user.click(button)
     expect(await screen.findByRole('dialog', { name: 'Sound' })).toBeInTheDocument()
   })
 

@@ -2,7 +2,7 @@
 
 The FXM web player: a React app served from `/app/`, installable as an app with its own window (a PWA, see [Installable app](#installable-app-pwa)), and the shell of the Android and desktop apps. Everything runs in the browser: there is no FXM backend.
 
-Stage 2.1 built the **shell**: routing, layout, design system, settings and placeholder pages. Stage 2.5 added **playback**: the app's player, Now playing with its stream badge and version switcher, the queue panel and synced lyrics (see [Playback, Now playing, queue and lyrics](#playback-now-playing-queue-and-lyrics)). Stage 2.6 added the **library** (playlists in an order the user controls, likes, follows, history, backups) on IndexedDB. Stage 3.6 added **imports** (`/import`): Spotify's data download, CSV and M3U files, and Spotify and YouTube links become playlists, matched in the background and reviewed by the user (`src/features/import/README.md`). Stage 8.4 added optional **sync** of the library and settings through a secret gist on the user's own GitHub account (Settings › Sync). Stage 4.4 added **local files**: music on the device, read where it is, listed in the Library and in search and played through the player core. Stage 5.1 made it installable. Stage 8.7 added opt-in [SponsorBlock skipping](#sponsorblock-skipping-the-non-music-parts-of-videos) in Music + Video mode. Stage 8.1 added the **audio effects**: an equalizer, loudness normalization, crossfade, playback speed and a sleep timer, in Settings → Sound and the Sound dialog of the player bar and Now playing (see [src/features/audio-effects/README.md](src/features/audio-effects/README.md)).
+Stage 2.1 built the **shell**: routing, layout, design system, settings and placeholder pages. Stage 2.5 added **playback**: the app's player, Now playing with its stream badge and version switcher, the queue panel and synced lyrics (see [Playback, Now playing, queue and lyrics](#playback-now-playing-queue-and-lyrics)). Stage 2.6 added the **library** (playlists in an order the user controls, likes, follows, history, backups) on IndexedDB. Stage 3.6 added **imports** (`/import`): Spotify's data download, CSV and M3U files, and Spotify and YouTube links become playlists, matched in the background and reviewed by the user (`src/features/import/README.md`). Stage 8.4 added optional **sync** of the library and settings through a secret gist on the user's own GitHub account (Settings › Sync). Stage 4.4 added **local files**: music on the device, read where it is, listed in the Library and in search and played through the player core. Stage 5.1 made it installable. Stage 8.7 added opt-in [SponsorBlock skipping](#sponsorblock-skipping-the-non-music-parts-of-videos) in Music + Video mode. Stage 8.1 added the **audio effects**: an equalizer, loudness normalization, crossfade, playback speed and a sleep timer, in Settings → Sound and the Sound dialog of the player bar and Now playing (see [src/features/audio-effects/README.md](src/features/audio-effects/README.md)). Stage 6.6 added the Android app's check for new versions of itself ([src/features/app-update/README.md](src/features/app-update/README.md)), which only that app runs, and the page that shows the third-party notices its APK carries (`/settings/notices`, from Settings → About).
 
 Search and the album, artist and playlist pages (stage 2.4), with the app's single place for music sources (providers, tier and the Spotify switch) and the fake catalog for development and tests, are described in [src/features/search/README.md](src/features/search/README.md).
 
@@ -21,9 +21,11 @@ From the repository root (tools run through `make` or `scripts/run.sh`, see [DEV
 | `scripts/run.sh pnpm --filter @fxm/web preview` | Serve the build at http://localhost:4173/app/ |
 | `scripts/run.sh pnpm --filter @fxm/web dev:embed` | The embeddable player's dev server at http://localhost:5174/embed/…, with the sandbox documents at `/sandbox/` (`preview:embed` serves its build on port 4174) |
 | `scripts/run.sh pnpm --filter @fxm/web e2e:embed` | The player's browser tests in Chromium and Firefox, on another origin, in the Lite tier ([src/embed/README.md](src/embed/README.md#tests)) |
+| `make e2e` | The critical flows end to end against `make dist`, served as Cloudflare Pages serves it ([e2e/README.md](e2e/README.md)); CI runs them in the E2E workflow |
+| `make budgets` | The performance budgets of `make dist`'s app: chunk sizes, a first visit's transfer, LCP, CLS and INP ([e2e/README.md](e2e/README.md#performance-budgets)); in the E2E workflow too |
 | `scripts/run.sh pnpm --filter @fxm/web e2e:spotify-account` | The Spotify account's browser test: `make dist`'s layout with FXM Connect's development build in Chromium and a made-up Spotify, on port 6600 ([its README](src/features/spotify-account/README.md#tests)) |
 
-End-to-end tests and screenshots use Playwright and are **not** part of `make check`. They need Chromium and WebKit, installed once into `.tools/playwright/` (`e2e` installs them by itself first):
+End-to-end tests and screenshots use Playwright and are **not** part of `make check`. The critical flows and the performance budgets run against `make dist` (`make e2e`, `make budgets`, and in CI); [e2e/README.md](e2e/README.md) describes all of the browser tests. The specs below run against `vite preview` and need Chromium and WebKit, installed once into `.tools/playwright/` (`e2e` installs them by itself first):
 
 ```sh
 scripts/run.sh pnpm --filter @fxm/web exec playwright install --no-shell chromium webkit
@@ -66,19 +68,23 @@ src/
                         hooks, ordering, match cache, backups (see src/db/README.md)
   features/<name>/      one folder per feature: home, search, library, album, artist,
                         playlist, now-playing (page, the app's player, stream badge),
-                        queue (panel, review list, saving), lyrics, player (bar, mini
+                        queue (panel, review list, saving), autoplay (songs like the last
+                        plays when the queue runs low), lyrics, player (bar, mini
                         player, controls), settings, signals (records the player's plays),
                         sponsorblock (skipping, its setting and offer), audio-effects
-                        (equalizer, loudness, crossfade, speed, sleep timer), downloads, pwa,
+                        (equalizer, loudness, crossfade, speed, sleep timer), downloads,
+                        local-files (music on the device), pwa, share (the dialog that
+                        copies a link or the embed's code), sync (through a secret gist),
                         connect (tiers, onboarding, Diagnostics: see its README),
                         scrobble (ListenBrainz, Last.fm), import (imports and their reviews),
                         spotify-account (connect a Spotify account, its read-only sync),
-                        plugins (Settings → Plugins and the plugin runtime)
+                        plugins (Settings → Plugins and the plugin runtime),
+                        app-update (the Android app's update check: see its README)
   lib/                  small helpers (class names, safe storage, media queries, seeds)
   styles/               index.css (base, components, utilities) and tokens.css (design tokens)
   test/                 Vitest setup and the renderApp() helper
 embed/                  the embeddable player's page and entry (stage 5.2), built by vite.embed.config.ts
-e2e/                    Playwright smoke test, Now playing and SponsorBlock tests (with now-playing-seed.ts), local files test (with local-files-fixture.ts), PWA test, phone tests (phone-*.spec.ts with phone.ts) and screenshot capture; fixtures/ holds a library backup to restore, embed/ the embeddable player's browser tests
+e2e/                    Playwright smoke test, Now playing and SponsorBlock tests (with now-playing-seed.ts), local files test (with local-files-fixture.ts), PWA test, phone tests (phone-*.spec.ts with phone.ts) and screenshot capture; fixtures/ holds a library backup to restore, embed/ the embeddable player's browser tests, flows/ the critical flows against make dist and budgets/ the performance budgets (e2e/README.md)
 ```
 
 `src/embed/` is the embeddable player (stage 5.2): its own page under `/embed/`, which any site may frame, with a postMessage API. `src/features/share/` is the share dialog that copies its code; the "Share" entry of the album and playlist pages' "More options" menus opens it. Both are described in [src/embed/README.md](src/embed/README.md).

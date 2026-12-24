@@ -5,7 +5,11 @@ import { createRoot } from 'react-dom/client'
 import { App } from './app/app'
 import { createAppRouter } from './app/router'
 import { markConnecting } from './app/services/connecting'
-import { setUpDesktopPlayback } from './app/services/desktop'
+import {
+  connectDesktopNotices,
+  setUpDesktopDeviceSaver,
+  setUpDesktopPlayback,
+} from './app/services/desktop'
 import { wireEqualizerActions } from './features/audio-effects/equalizer-actions'
 import { startConnect } from './features/connect/start'
 import { connectAppPolicy, createPendingPolicy } from './features/now-playing/playback-policy'
@@ -38,12 +42,21 @@ async function start(): Promise<void> {
   // they are connecting rather than offering to install it (see app/services/connecting.ts).
   const stopConnecting = markConnecting(appSources)
 
-  // The desktop app's player plays through its own engine and options (stage 7.3), so they are
-  // in place before the first render creates the player. In a browser this does nothing.
-  const desktop = await setUpDesktopPlayback().catch((error: unknown) => {
-    console.error('FXM: could not set up the desktop playback', error)
-    return undefined
-  })
+  // The desktop app's player plays through its own engine and options (stage 7.3), and saves
+  // copies into its downloads folder (stage 7.4), so both are in place before the first render.
+  // In a browser neither does anything.
+  const [desktop] = await Promise.all([
+    setUpDesktopPlayback().catch((error: unknown) => {
+      console.error('FXM: could not set up the desktop playback', error)
+      return undefined
+    }),
+    setUpDesktopDeviceSaver().catch((error: unknown) => {
+      console.error('FXM: could not set up desktop file saving', error)
+      return false
+    }),
+  ])
+  // Settings → About shows the third-party notices that desktop releases carry (stage 7.5).
+  connectDesktopNotices()
 
   createRoot(container).render(
     <StrictMode>
@@ -73,8 +86,11 @@ async function start(): Promise<void> {
   // The plugins the user added and switched on (stage 8.3), each in a sandboxed document of its
   // own: their catalogs join the sources registry, and their resolvers the stream lifecycle that
   // the composition root hands them. Nothing runs until a plugin is installed; F-Droid builds
-  // wait for the user's opt-in.
-  void import('./features/plugins/runtime').then(({ startPlugins }) => startPlugins())
+  // wait for the user's opt-in. A runtime that can't load (offline after a new deploy) leaves
+  // the app without plugins until the next start.
+  import('./features/plugins/runtime')
+    .then(({ startPlugins }) => startPlugins())
+    .catch((error: unknown) => console.error('FXM: could not start the plugins', error))
 }
 
 // An address with an encoded base, such as /%61pp/, gets none of the /app/* header rule's

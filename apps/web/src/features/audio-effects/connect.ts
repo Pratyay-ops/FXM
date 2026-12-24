@@ -27,7 +27,9 @@ import {
  * Whether the page can read `stream`'s bytes, which the equalizer needs, with what the app knows
  * about its platform now: `isMediaReadable` with the connection's platform and capabilities.
  */
-export function isReadableHere(stream: Pick<StreamOption, 'url'>): boolean {
+export function isReadableHere(
+  stream: Pick<StreamOption, 'url'> & Partial<Pick<StreamOption, 'protocol' | 'container'>>,
+): boolean {
   const { platform, capabilities } = useConnection.getState()
   return isMediaReadable(stream, { platform, capabilities })
 }

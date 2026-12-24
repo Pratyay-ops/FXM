@@ -1,6 +1,6 @@
 # @fxm/desktop
 
-The FXM desktop app for macOS, Windows and Linux: the web app (`apps/web`) in a [Tauri 2](https://v2.tauri.app) shell. This is FXM's installable "applet". It reaches YouTube, Spotify and every other service through native networking in Rust (tauri-plugin-http), so it needs no FXM Connect extension. Stage 7.1 built the shell, stage 7.2 its networking and stage 7.3 its playback and OS integration: a tray menu, a close button that keeps the music playing, playback in a hidden window and the system media controls.
+The FXM desktop app for macOS, Windows and Linux: the web app (`apps/web`) in a [Tauri 2](https://v2.tauri.app) shell. This is FXM's installable "applet". It reaches YouTube, Spotify and every other service through native networking in Rust (tauri-plugin-http), so it needs no FXM Connect extension. Stage 7.1 built the shell, stage 7.2 its networking, stage 7.3 its playback and OS integration (a tray menu, a close button that keeps the music playing, playback in a hidden window and the system media controls), stage 7.4 its [downloads](#downloads) to disk and its [Spotify login window](#spotify-login), stage 7.5 its [releases](#releases) and [updates](#updates), and stage 7.6 the [readable audio path](#the-readable-audio-path) that lets Web Audio, and so the equalizer, read YouTube audio, and the Windows code signing of its releases ([docs/CODE-SIGNING.md](../../docs/CODE-SIGNING.md)). How users install it is in [INSTALL.md](INSTALL.md).
 
 Setup, prerequisites per OS, commands and disk usage are in [DEVELOPMENT.md → Desktop app](../../docs/DEVELOPMENT.md#desktop-app). In short:
 
@@ -10,21 +10,34 @@ make desktop-dev     # web dev server on port 5260 + the app window, with hot re
 make desktop-build   # FXM.app on macOS (all bundle types elsewhere), in src-tauri/target/release/bundle/
 make desktop-check   # rustfmt, clippy, cargo test
 scripts/run.sh pnpm --filter @fxm/desktop smoke   # the live smoke test, in a hidden window
+scripts/run.sh gh workflow run desktop.yml --ref <branch> -f release-dry-run=true   # the release builds, as a dry run
 ```
 
 ## Layout
 
 ```
+INSTALL.md                how users install the app: which file, "Open Anyway", SmartScreen, Smart
+                          App Control, the Linux packages
 assets/icon.svg           the FXM mark (same art as the web favicon), source of every icon
 assets/tray-template.svg  the FXM bars alone: the macOS menu bar icon (the "tray-icon" script)
 assets/tray-color.svg     the tray icon on Windows and Linux, drawn for 16 px (the "tray-icon" script)
 scripts/prune-icons.mjs   keeps only the icons tauri.conf.json lists (run by the "icons" script)
 bridge/                   @fxm/desktop/bridge: the web app's side of playback and OS integration,
-                          with its tests next to the code
-test/                     Vitest checks of the Tauri config, the isolation hook, desktop.yml, the
-                          bridge's contract with the Rust side and the smoke test's steps; part of
-                          `make test`, no Rust needed
+                          the readable audio path's URLs (media.ts), downloads (downloads.ts) and the
+                          Spotify login (spotify-login.ts), with tests next to the code
+test/                     Vitest checks of the Tauri config, the isolation hook, desktop.yml and
+                          desktop-release.yml, the bridge's contract with the Rust side
+                          (downloads-spotify-contract.test.ts for stage 7.4's plugins) and the smoke
+                          test's steps; part of `make test`, no Rust needed. fixtures/updater holds
+                          a test key's signature that the Rust tests check too
 isolation/                the isolation hook that IPC messages pass through (see Network)
+release/                  the release workflow's steps (release.ts), the release targets (targets.ts),
+                          latest.json (manifest.ts), the updater's signatures (minisign.ts), the
+                          AppImage's pinned tools (appimage-tools.ts), the third-party notices
+                          (notices.ts, with the licence texts it takes from crates' repositories in
+                          licences/) and Windows code signing (windows-signing.ts, and
+                          windows-certificate.ps1, which puts the certificate in a signing job's
+                          store), with their tests; see Releases
 smoke/                    the live smoke test: its page, its steps and run.mjs, which runs the app
 src-tauri/
   Cargo.toml, Cargo.lock  the Rust crate `fxm` (also the executable's name)
@@ -41,11 +54,19 @@ src-tauri/
   src/fullscreen.rs       macOS: leaving full screen before the close button hides the window
   src/playback.rs         what the web app's player is doing (`set_now_playing`)
   src/environment.rs      the OS and webview versions (`desktop_environment`)
+  src/updater.rs          looking for updates, offering them and installing them
+  src/notices.rs          the third-party notices among a release's resources, for Settings → About
+                          (`third_party_notices`)
   src/network.rs          native network change notifications
+  src/media.rs            the readable audio path: googlevideo streams on the `fxm-media:` scheme
+  src/downloads.rs        downloads on disk: the fxm-downloads plugin and the fxm-download: scheme
+                          (stage 7.4)
+  src/spotify_login.rs    the Spotify login window and its tokens: the fxm-spotify plugin (stage 7.4)
   src/smoke.rs            prints the smoke test's report and exits (with `--features smoke` only)
   tauri.conf.json         app identity, window, CSP, the isolation pattern, the http plugin's
                           settings, build commands and bundle settings
   tauri.smoke.conf.json   what the smoke build changes: its own identifier, its page, a hidden window
+  tauri.release.conf.json what release builds change: they make the updater's files
   capabilities/           what the web app may call: the http allow-list lives here
   request-headers.json    the Origin rules for when plugins-workspace PR #3703 ships (not read yet)
   permissions/            generated by tauri-build for the app's commands, not committed
@@ -61,8 +82,11 @@ src-tauri/
 - **Window.** One window labelled `main`: 1200×800, at least 360×600, titled FXM, with the dark theme's background (`#0b0b0f`) until the page paints. tauri-plugin-window-state restores its size, position, maximized and full-screen state, but never starts it hidden. tauri-plugin-single-instance brings it to the front when FXM is launched a second time, also when it was hidden in the tray. Its close button may hide it instead of quitting, and its page keeps running while hidden: see [Playback and OS integration](#playback-and-os-integration). `dragDropEnabled: false` leaves drag and drop to the page, as in a browser: Tauri's native file-drop handling would turn off HTML5 drag and drop on Windows, which playlist reordering may rely on.
 - **Links.** tauri-plugin-opener opens `target="_blank"` links in the default browser.
 - **Network.** Every request the web app makes through `ctx.fetch` goes through Rust, and IPC messages pass the isolation hook first: see [Network](#network) below, which also says where they don't.
-- **Playback.** `<audio>` in the webview, as on the web, with the desktop app's rules, a tray menu and background playback: see [Playback and OS integration](#playback-and-os-integration).
-- **No updater yet.** Stage 7.5 adds the updater, installers on GitHub Releases and macOS signing.
+- **Playback.** `<audio>` in the webview, as on the web, with the desktop app's rules, a tray menu and background playback: see [Playback and OS integration](#playback-and-os-integration). For Web Audio, Rust serves YouTube's streams under the app's own `fxm-media:` scheme: see [The readable audio path](#the-readable-audio-path).
+- **Downloads** go to a folder the user picks, `Music/FXM` by default, as audio files with human names, and play offline from there: see [Downloads](#downloads).
+- **Spotify login.** A window of its own on Spotify's login page; Rust keeps the login's cookie in the operating system's credential store and gives the web app tokens only: see [Spotify login](#spotify-login).
+- **Version.** The app's version is `apps/desktop/package.json`'s (`"version": "../package.json"` in `tauri.conf.json`), which `make release-pr` sets with every other package's.
+- **Releases and updates.** Every release builds the installers for each platform, the updater's files and `latest.json`, and the app installs newer versions after asking: see [Releases](#releases) and [Updates](#updates).
 - **The isolated evaluator** (stage 1.11, `src/evaluator.rs`). The app's `fxm-evaluator` plugin opens a hidden webview window on its own URI scheme, `fxm-eval://localhost/eval.html` (`http://fxm-eval.localhost/` on Windows), and serves `apps/web/sandbox/eval.html` from it with that document's own policy: its inline script by hash, `'unsafe-eval'`, and no connections. The main window drives it through the plugin's `open` (a new window each time), `eval` (`eval_with_callback`) and `close` commands, which `fxm-evaluator:default` in `capabilities/default.json` grants to the main window only. YouTube's player script runs there, never in the main window ([packages/platform/src/evaluator/README.md](../../packages/platform/src/evaluator/README.md)). What its page can't do:
   - **Call commands.** No capability names its webview, so it can call no plugin command, and none of the app's own commands either: Tauri checks app commands (those of `tauri::Builder::invoke_handler`) against the capabilities only when the app declares an access-control manifest, and `build.rs` declares one for them (see [App commands and permissions](#network)). Without it, any page at a local URL, the evaluator's included, could call them; `test/evaluator.test.ts` fails if an app command is registered while `build.rs` declares no `app_manifest` for it.
   - **Leave its document.** The window refuses every navigation away from `eval.html` and every new window, and `eval` destroys a window that shows anything else instead of reading it. On macOS and Linux one page gets through before the plugin's guard sees it: Tauri always lets a webview load its isolation frame's page (stage 7.2), a local page that may connect nowhere.
@@ -71,7 +95,7 @@ src-tauri/
 - **The evaluator and the isolation hook.** The main window's calls to the plugin pass the isolation hook like any other IPC message, and reach Rust unchanged (`test/isolation.test.ts`). The evaluator's page needs no IPC, since the main window reads it with `eval`, and its policy keeps out the isolation frame that Tauri adds to every page.
 - **Still to check in a running app** (stage 1.11): that Tauri serves the `fxm-eval:` responses as the plugin writes them, policy included; that the navigation guard holds; that the evaluator document runs although its policy blocks the isolation frame, and keeps answering while FXM is hidden (WebView2 and WebKitGTK may throttle it, which the main window's Web Lock doesn't cover); and that FXM quits with the evaluator window open, through Quit on macOS, Windows and Linux, and through the close button where it closes the main window (Linux without a tray icon).
 
-The tests in `test/` pin the CSP, the isolation pattern and its hook, the http plugin's scope and settings, the permissions around them, `default.json` as the only capability file, the app's commands, the plugins `src/lib.rs` registers, the app's own evaluator plugin included, the tray feature and the window's background throttling, so widening any of them is always a deliberate change.
+The tests in `test/` pin the CSP, the isolation pattern and its hook, the http plugin's scope and settings, the permissions around them, `default.json` as the only capability file, the app's commands, the plugins `src/lib.rs` registers, the app's own plugins included (the evaluator, and stage 7.4's downloads and Spotify login, whose commands `test/downloads-spotify-contract.test.ts` keeps in step with the bridge), the tray feature, the window's background throttling, and the updater's endpoint and settings, so widening any of them is always a deliberate change.
 
 ## Network
 
@@ -96,7 +120,7 @@ The web app never uses the webview's own `fetch` here. In the desktop app, `crea
 
 **Scope.** `capabilities/default.json` lets the plugin reach exactly the hosts in the platform's host table (`HOST_RULES` in [`packages/platform/src/hosts.ts`](../../packages/platform/src/hosts.ts)), HTTPS only, and Last.fm only under `/player/station/`. The test builds the expected list from the table, so a host added there fails it until it is added here too. One row stays out on purpose, and the test names it: BotGuard's interpreter (`www.google.com/js/th/`, stage 1.11). Only the PO-token rungs fetch it, and they need an evaluator document at YouTube's origin, which this app's isn't, so the app never asks for it. `createDesktopFetch()` asks the plugin to follow no redirect (`maxRedirections: 0`): the transport follows each hop itself and checks it against the host table first, so a redirect out of the table, or to a host of another class, fails (a `TransportError`, `redirect`). googlevideo's redirects to other `*.googlevideo.com` hosts and Internet Archive's to its storage hosts, such as `dn710102.ca.archive.org`, stay inside. `scopeRedirects` in `tauri.conf.json` still checks every redirect the plugin follows against its scope, for page script that calls the plugin through the IPC itself. FXM's own site is not in the table yet, so `createDesktopFetch()` sends it to `user_host_fetch`, which refuses it: the signed updates of stage 1.13 (`https://fxmusic.pages.dev/updates/`, see [packages/platform/src/updates](../../packages/platform/src/updates/README.md)) need that folder in the scope, and `createDesktopFetch()` sending it through the plugin, before the updater is wired into the app.
 
-**No cookie jar.** The plugin's default `cookies` feature is off. It would save every response cookie in plain text in `.cookies` in the app's cache folder and send it back with later requests. FXM never sends a `Cookie` header from the web app, and `Set-Cookie` never reaches page JavaScript. Stage 7.4 decides how Spotify credentials are stored.
+**No cookie jar.** The plugin's default `cookies` feature is off. It would save every response cookie in plain text in `.cookies` in the app's cache folder and send it back with later requests. FXM never sends a `Cookie` header from the web app, and `Set-Cookie` never reaches page JavaScript. The one cookie FXM keeps, Spotify's login, stays in the operating system's credential store and goes on Rust's own token request only ([Spotify login](#spotify-login)).
 
 **The isolation hook.** `createDesktopFetch()` binds only the requests made through it, but page script can call the HTTP plugin through Tauri's IPC directly. So the app uses Tauri's [isolation pattern](https://v2.tauri.app/concept/inter-process-communication/isolation/) (`app.security.pattern` in `tauri.conf.json`, and the `isolation` feature of `tauri` and `tauri-build`). Tauri's IPC hands each message from a page to [`isolation/hook.js`](isolation/hook.js), in a sandboxed iframe of its own origin, which encrypts the payload the hook returns with a key only that frame has. Rust decrypts every payload with that key and refuses one it can't, so each payload Rust reads has passed the hook, with the two exceptions below.
 
@@ -132,7 +156,7 @@ FXM's own messages reach Rust byte for byte as they would without the hook. The 
 - The list lives in `user-hosts.json` in the app's config folder (on macOS, `~/Library/Application Support/io.github.pratyayops.fxm/`).
 - In the web app, `createDesktopUserHosts()` from `@fxm/platform` wraps the commands. Pass `userHosts: () => hosts.current()` to `createPlatform()`, so the transport routes those hosts; Rust checks them again on every request.
 
-**App commands and permissions.** `build.rs` lists the app's commands in an app manifest, which gives each an `allow-…` permission and makes Tauri check app commands against the capabilities, as it does plugin commands. Without one, any local webview could call them, even one granted no capability, such as stage 1.11's hidden evaluator. `default.json` grants them, with the HTTP plugin and its scope and the evaluator plugin (`fxm-evaluator:default`), to the main window's own webview (`"webviews": ["main"]`; a window's webview has the window's label), not to the main window: a capability that matches a window applies to every webview in it, so a child webview, such as an evaluator built inside the main window, would get all of it. Any other webview needs a capability of its own. The app registers no dialog plugin: only Rust opens dialogs.
+**App commands and permissions.** `build.rs` lists the app's commands in an app manifest, which gives each an `allow-…` permission and makes Tauri check app commands against the capabilities, as it does plugin commands. Without one, any local webview could call them, even one granted no capability, such as stage 1.11's hidden evaluator. `default.json` grants them, with the HTTP plugin and its scope and the app's own plugins (`fxm-evaluator:default`, and stage 7.4's `fxm-downloads:default` and `fxm-spotify:default`), to the main window's own webview (`"webviews": ["main"]`; a window's webview has the window's label), not to the main window: a capability that matches a window applies to every webview in it, so a child webview, such as an evaluator built inside the main window, would get all of it. Any other webview needs a capability of its own. The app registers no dialog plugin: only Rust opens dialogs.
 
 **Dropping `unsafe-headers`.** `unsafe-headers` lets page script send forbidden headers to every host in the scope: the isolation hook drops `Cookie`, `Host` and `Proxy-*` and keeps `Origin` to a real site's, but others, such as `Referer`, still pass. [plugins-workspace PR #3703](https://github.com/tauri-apps/plugins-workspace/pull/3703) (open on 2026-10-26, last updated 2026-10-14) lets the app's config set or remove headers per URL instead (`requestHeaders`), and set the default User-Agent (`userAgent`). `request-headers.json` already holds FXM's rules in that shape: no `Origin` for any host, Spotify's own for Spotify; a test keeps them in step with `NATIVE_ORIGINS`. Once a plugin release with the PR is 14 days old:
 
@@ -150,7 +174,10 @@ Page script is anything that runs in the main webview: the web app, a module sta
 |---|---|
 | `plugin:http\|fetch`, through Tauri's IPC | Send any method, body and header to the hosts in the scope. Whatever the message's shape or command, the isolation hook drops a proxy, TLS exceptions, `Cookie`, `Host` and `Proxy-*`, and keeps `Origin` to a real site's, except for a message that slips through its start-up gap (above): that one keeps all of them, the proxy included. `unsafe-headers` still lets page script set other forbidden headers, such as `Referer`, until it is dropped (above) |
 | `user_host_fetch` | `GET` and `HEAD` to hosts the user approved, at public addresses only |
+| `plugin:fxm-downloads\|…` | Write, read, name and delete FXM's own download files, by their opaque names, inside the downloads folder; save copies there under names Rust makes safe. No path, and no other file of the folder: see [Downloads](#downloads) |
+| `plugin:fxm-spotify\|token` | A Spotify token for the user's login, at most ten a minute: the token's fields only, never the cookie (see [Spotify login](#spotify-login)) |
 | `img-src https:` and `media-src https:` in the CSP | Load an image or a media file from any HTTPS host and port, the user's own network included, through the webview's own networking: a `GET` whose URL can carry data, and whose success or failure the page sees |
+| The `fxm-media:` scheme (stage 7.6) | `GET` a googlevideo stream URL (`https://*.googlevideo.com/videoplayback`), with a `Range`, as media whose bytes the page may read: the scheme answers the app's own origins with CORS headers, and the main window's webview only. Those hosts are in the HTTP plugin's scope already, so it reaches nothing new; only `Range` and the webview's `User-Agent` go on to googlevideo. The CSP lets media elements load it, not `fetch()` |
 | `opener:default` | Open an `http(s):`, `mailto:` or `tel:` URL in the user's default browser or app, and show a file in the file manager |
 
 So the approved list and the public-address filter bind `user_host_fetch` only, and the header rules bind `ctx.fetch` and, through the hook, the HTTP plugin, but for the hook's start-up gap. None of them keeps page script from contacting a host of its own choosing: the CSP's `img-src` and `media-src` let it. Narrowing those would break artwork and playback from hosts known only at run time, such as a user's Invidious instance.
@@ -253,16 +280,162 @@ The webviews allow audio to start without a user gesture (wry's default), so tra
 
 **Capabilities.** The web app's capability grants Tauri's `core:default` minus `core:tray:default` and `core:menu:default`, so page script can neither change the tray nor add tray icons or menus of its own. `set_now_playing` and `desktop_environment` join the app's commands, each behind a permission, for the main window's own webview only. The page's text in the tray is untrusted input to Rust: it arrives through a struct that refuses unknown fields and states, and Rust drops control characters and caps its length.
 
+## The readable audio path
+
+Stage 7.6 gives Web Audio, and so the equalizer of stage 8.1, a way to read YouTube's audio in the desktop app. googlevideo sends no CORS headers to other sites, so the webview plays its URLs only as opaque media, and Web Audio turns opaque media into silence. Rust reads googlevideo's bytes anyway (stage 1.4's end-of-file probe does), so the shell serves the same stream under a URI scheme of its own, `fxm-media:`, with CORS headers for the app (`src/media.rs`):
+
+```ts
+import { readableStreamUrl } from '@fxm/desktop/bridge'
+
+const url = readableStreamUrl(stream) // undefined for anything but a googlevideo stream
+audio.crossOrigin = 'anonymous'
+audio.src = url ?? stream.url
+context.createMediaElementSource(audio).connect(equalizer)
+```
+
+`readableStreamUrl` (`bridge/media.ts`) gives `fxm-media://localhost/<the stream URL, encoded>`, `http://fxm-media.localhost/<…>` on Windows, as Tauri's `convertFileSrc` spells custom schemes there. It reads that function from the page, so a browser never loads Tauri's bindings, and gives `undefined` outside the app.
+
+| What the scheme does | Why |
+|---|---|
+| Answers the main window's webview only, and gives CORS headers only to the app's own origins: `tauri://localhost`, `http(s)://tauri.localhost`, and the dev server in debug builds | No other webview, such as stage 1.11's evaluator, and no other page reads through it |
+| Serves googlevideo stream URLs only: HTTPS, a host under `googlevideo.com`, the default port, the path `/videoplayback`; follows redirects only to such URLs | The HTTP plugin's scope has these hosts already, so page script reaches nothing new ([What page script can reach](#what-page-script-can-reach)) |
+| Takes `GET` only, and passes on only `Range` and the webview's `User-Agent`: no cookies, `Origin` or `Referer` | googlevideo sees what it sees when the page plays the URL directly |
+| Fetches each file in blocks of 256 KiB, keeps 32 MiB of them (the least recently used go first), and never answers past the block a range starts in | A custom scheme's answer reaches the webview whole, never streamed, so media elements ask again for the rest, as with Tauri's own asset protocol. So the element waits for a whole block before it gets any of it, when it starts and after a seek past the blocks kept: 256 KiB arrive within the player's 15-second stall timeout on any link faster than about 140 kbit/s, which a 128 kbit/s stream needs anyway. WebKit reads an MP4 file's fragment headers a few bytes at a time (below), each of which would otherwise be a request to googlevideo |
+| Gives a request without `Range` the whole file, up to 128 MiB | WebKit asks for WebM files that way |
+| Hands googlevideo's error statuses on as they are; answers 502 when googlevideo can't be reached or answers out of turn, 504 when it sends nothing for 15 s, or after 2 minutes in all | A 403 reaches the element as on a direct load, so the player's recovery runs unchanged. A slow link that keeps sending gets its block: only a stall, or a block that couldn't play anyway, times out |
+| Answers everything, errors included, with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`, and refuses a request for a page or a frame (`Sec-Fetch-Dest`) with 403 | Tauri lets a document from any scheme the app registers call its IPC, with the main window's capabilities. Media types and empty error bodies already keep a webview from showing an answer as a page; should one ever do so, nothing in it may run. Media elements ignore the policy |
+
+**Stages 1.4 and 2.3 unchanged.** The stream is still the one the player chose: its `fullLength` from stage 1.4's probe, its `expiresAt` and `DesktopAudioEngine`'s rules apply to it, and only the URL the element loads changes. A 403 from googlevideo reaches the element as a 403, so stage 2.3 checks the URL's status and resolves it again as it would. Rust fetches the bytes as it resolved and probed the URL, so the requests leave from the address the URL is bound to, through the same proxy settings.
+
+**What uses it.** `DesktopAudioEngine` (`bridge/engine.ts`) routes progressive googlevideo streams through the scheme when Web Audio needs them (`resolveMediaUrl` on `DirectAudioEngine`):
+
+- `isReadable` takes a googlevideo stream (`isStreamUrl(stream.url)` for progressive streams, plus `blob:`, Internet Archive and Jamendo), except, on macOS, a WebM one: WebKit plays WebM past the Web Audio graph (below), so a routed WebM element would skip the graph's volume and fades along with the effects;
+- routed elements load `readableStreamUrl(stream) ?? stream.url`. Plain elements, expiry checks, standby cache hits and failure memory keep using the original `stream.url`, so a readable path that fails on some webview costs only the effects: 8.1's engine already plays a routed stream that fails before it starts again without them.
+
+**Measured.** The smoke test plays each verified stream from the scheme ([Live smoke test](#live-smoke-test)). On macOS 15.5 (WKWebView 20621.2.5.11.8), on 2026-10-26, with "Creep" by Radiohead (238.7 s): both streams played from the scheme in a muted `crossorigin="anonymous"` element through a Web Audio graph, 6 s from the start and then to their end after a seek to 4 s before it; the same URLs straight from googlevideo in such an element were refused, as googlevideo sends no CORS headers. The scheme fetched blocks of 1 MiB then; with today's 256 KiB, the same reads take about four times as many fetches, and a start waits for a quarter of the bytes.
+
+| Stream | Start from the scheme (in a plain element) | Web Audio | What WebKit asked the scheme for |
+|---|---|---|---|
+| AAC 140 in M4A, 3.9 MB | 1.1 s (0.8 s) | Real samples, up to 0.53, although the element was muted | `bytes=0-1`, then the MP4's boxes and every fragment's header a few bytes at a time, then about 48 KB at a time: 133 requests, which took 4 fetches of 1 MiB from googlevideo |
+| Opus 251 in WebM, 4.0 MB | 2.0 s (0.3 s) | Silence | `bytes=0-1`, `0-7` and `0-1445`, then the whole file without a `Range`, as the research found WebKit does for WebM: 4 fetches of 1 MiB |
+
+- **Opus on macOS can't go through Web Audio.** WebKit plays WebM with a player of its own whose sound bypasses the graph of `createMediaElementSource`: [WebKit bug 276813](https://bugs.webkit.org/show_bug.cgi?id=276813), open since 2024 and still there in Safari 27, has a `GainNode` change nothing for WebM Opus while it works for MP4 AAC. So the equalizer of stage 8.1 can shape YouTube audio on macOS only as AAC 140: while an effect needs Web Audio, the macOS app should play AAC, for example by having `DesktopAudioEngine` rate Opus `maybe` then, as it does on macOS before 15.4.
+- **Few requests to googlevideo.** Without the blocks, each of WebKit's 133 reads of the AAC file was a request to googlevideo of its own (a first run, before the blocks); with them, 4.
+- **A slower start.** Rust fetches whole blocks before the webview sees a byte, and WebKit waits for a WebM file's last byte before it plays, so a stream starts later through the scheme than straight from googlevideo: about 0.3 s more for AAC, about 1.7 s more for Opus here, with blocks of 1 MiB on a fast link. On a slow one, a block of 1 MiB could take longer than the player's 15-second stall timeout, which is why blocks are now 256 KiB. That cost comes only with the effects, which is one more reason for 8.1 to use the scheme only while one needs Web Audio.
+- **AAC 140's duration.** WebKit reads it as 477.3 s, twice the song's, from the scheme and straight from googlevideo alike, and the element still ends at the song's end. The player takes the engine's duration, so where the app plays AAC (macOS before 15.4, and with the effects on) the Now Playing view would show twice the length: for the player (stage 2.2) to settle, for example by trusting the track's own duration when the engine's is about twice it.
+
+Still to check: Windows (WebView2, whose custom schemes go through `http://fxm-media.localhost`) and Linux (WebKitGTK and GStreamer), on those machines, with the smoke test.
+
+## Downloads
+
+Stage 7.4 gives the web app's download manager (`@fxm/downloads`, stage 4.1) the desktop app's disk. The manager runs in the webview as in a browser: it resolves through the playback policy, downloads YouTube audio only from URLs that passed the end-of-file probe, fetches through the app's native HTTP and recovers from failures as 4.1 describes. Only where its bytes go differs: the folder the user picks, `Music/FXM` by default, through the `fxm-downloads` plugin (`src/downloads.rs`), which `@fxm/desktop/bridge` wraps.
+
+| Piece | What it is |
+|---|---|
+| `createDesktopDownloadStorage({ rows })` | The manager's `DownloadStorage` over the plugin. `probe()` says whether there is a downloads folder; `name(record)` gives a completed download its human name |
+| `connectDesktopDownloads(manager, storage)` | Names each download as it completes, and at once those that completed while FXM was away: the files still in `.fxm-partial` (`storage.pending()`), from one listing, one after another |
+| `createDesktopDownloadNetwork({ shell })` | The manager's network: the webview's `online`, and a change on every native route change (`fxm-network-change`), so a queue waiting for the network tries again at once |
+| `createDesktopDownloadsFolder()` | For Settings: where the folder is, and the system's folder picker to choose another |
+| `createDesktopDeviceSaver()` | Stage 4.2's "Save to device" (`DeviceSaver`): a converted copy goes into the downloads folder, with no dialog |
+
+**Where files go.**
+
+- While a file downloads, it waits in the folder's hidden `.fxm-partial` folder under the manager's opaque name (1 to 64 letters, digits, `-` and `_`). The folder is hidden on macOS and Linux; Windows shows it.
+- Once complete, it gets its human name, "Artist - Title" and its container's extension (`.webm` for YouTube's Opus, `.m4a` for AAC, `.flac`, `.mp3`…, and `.mp4` for YouTube's itag 18, which is a video file), and Rust moves it into the folder. A name another file has, FXM's or the user's, gets a number: `Creep (2).webm`. No file is ever replaced: Rust creates the name only if nothing has it yet, then renames onto it. A long title is cut to 150 characters, and short enough that the name with any number fits the file systems' limit (255 bytes of UTF-8 on Linux, 255 UTF-16 units on APFS and NTFS), whatever the script.
+- A download is the stream's original bytes, as 4.1 downloads them. Converting and tagging are stage 4.2's "Save to device", which saves a copy next to it.
+- The index, `downloads.json` in the app's config folder (on macOS `~/Library/Application Support/io.github.pratyayops.fxm/`), maps each opaque name to its file and keeps the folder the user chose. Rust writes it to a temporary file, flushes it to disk, then renames it over the old one. One that can't be read is moved aside as `downloads.json.damaged` rather than overwritten, and FXM starts with an empty index. An entry naming a file FXM wouldn't write (anything but `<folder>/.fxm-partial/<its name>` or a file with an audio extension) is dropped.
+
+**What page script can and can't do.** It passes the manager's opaque names, refused before anything touches the disk unless they are such names, and file names, which Rust makes safe as one name inside the folder (no separators, control characters, leading dots, trailing dots or spaces or device names, and an audio extension). It never passes a path: Rust alone decides where a file goes, and the commands act on FXM's own files only.
+
+- They write inside the downloads folder only.
+- They list, read, name and delete only the files the index names, never another file of the folder. A file in `.fxm-partial` that the index doesn't know belongs to another FXM sharing the folder (with an index of its own), or lost its entry with a damaged index: a download of that name continues it, and a start deletes it once it has stood still for a week.
+- Never through a link. `.fxm-partial` must be a real folder, not a link or a Windows junction put in its place: otherwise nothing is written there (`open` and `save_begin` refuse with `storage`), nothing is listed, read or deleted through it, and the start's tidy-up leaves it alone. Files open without following a link at their name (`O_NOFOLLOW` on macOS and Linux; on Windows Rust checks the name once the file is open), and a copy's temporary file has a random name, created only if nothing has it yet.
+- A chosen folder that is gone (a disconnected drive) is never created again: downloads fail as `storage` until the drive is back or another folder is chosen. Only the default `Music/FXM` is created.
+
+**A page that loads again** finds its files free. Rust's open files belong to the page that opened them, and the main window's page can load again in a release build: F5 in WebView2, the web app's Reload button, or Tauri's own reload after WebKit's content process crashed. As the new page commits, Rust closes the files the last one left open (flushing them first) and deletes its copies half saved, so the new page's manager continues its downloads instead of finding their files busy. An `open` that Rust answers only after the bridge gave up on it (a minute) is closed at once, for the same reason.
+
+**The tidy-up never deletes the user's music.** When 4.1's manager starts, it deletes every file that no record names: right for files on their way, wrong for a named file in the user's Music folder whose record is gone, say after the webview's storage was cleared. So `list` reports a named file only while a record names it (`rows`, the download store's rows): such a file stays in the folder, and only FXM forgets it.
+
+**Choosing another folder** (`choose_folder`: the system's folder picker, only while FXM's window is in front, one at a time) applies to the downloads that start from then on. Downloads made before stay where they are and keep playing, and removing one deletes its file where it is.
+
+**Offline playback** loads a complete file from the `fxm-download:` scheme: `fxm-download://localhost/<opaque name>?type=<media type>` (`http://fxm-download.localhost/…` on Windows). Rust serves it by its opaque name to the main window only (403 for the evaluator and the login window), with byte ranges of at most 1 MiB an answer (a media element asks again for the rest), the `Content-Type` that `type` names when it is an audio, MP4 or WebM type (else plain bytes), rebuilt from the parts Rust checked so nothing else in `type` reaches the header, and `nosniff`. The same file keeps its URL.
+
+**Bytes as base64.** The isolation hook refuses byte payloads (see [The isolation hook](#network)), so a write carries its bytes as a base64 string, at most 4 MiB of them a call.
+
+| Command (`plugin:fxm-downloads\|…`) | What it does | Errors |
+|---|---|---|
+| `open`, `write`, `truncate`, `flush`, `close` | One writer per file | `bad-request`, `busy`, `not-open`, `too-large` (2 GiB, 4.1's limit), `storage-full`, `folder-missing`, `no-folder`, `denied`, `storage` |
+| `remove`, `list`, `size`, `read` | FXM's files only | the same, and `not-found` |
+| `name` | The human name, numbered when taken | the same |
+| `folder`, `choose_folder` | Where the folder is; the folder picker | `no-folder`, `not-focused`, `busy`, `dialog` |
+| `save_begin`, `save_write`, `save_end` | A copy saved in the folder under its own name, which the index never keeps | as `open` |
+
+The bridge turns the errors into the storage errors 4.1 acts on: `storage-full` pauses the queue (`QuotaExceededError`); `folder-missing`, `no-folder` and a command the IPC refused fail a download as `storage` (`NotSupportedError`); `busy` is `NoModificationAllowedError` and `not-found` `NotFoundError`, as the Origin Private File System says them. Every call settles: one the plugin doesn't answer within a minute fails as `storage`. The bridge checks what the plugin answers: `read`'s bytes however the IPC delivers them (an `ArrayBuffer`, a view, or an array of bytes from Tauri's `postMessage` fallback), and a malformed `list` throws, so the manager's tidy-up is skipped rather than marking every completed download missing.
+
+## Spotify login
+
+The user's own Spotify account in the desktop app (stage 7.4), for the account sync of stage 3.5, without the login's cookie ever reaching page JavaScript: the `fxm-spotify` plugin (`src/spotify_login.rs`) and `createDesktopSpotifyLogin()` (`bridge/spotify-login.ts`).
+
+```ts
+import { createDesktopSpotifyLogin } from '@fxm/desktop/bridge'
+
+const spotifyLogin = createDesktopSpotifyLogin()
+const platform = await createPlatform({ spotifySession: spotifyLogin.session }) // Spotify: 'account'
+await spotifyLogin.login() // from a click: the login window; true once the user is logged in
+await spotifyLogin.logout()
+```
+
+- **Logging in** opens a window of its own on Spotify's login page (`accounts.spotify.com/login`, which goes on to the web player). The user types their password into Spotify's page: FXM never sees it. The window is private (`incognito`): its cookies live in memory, apart from the main window's, and go with the window. Every half second Rust looks in its cookie store for Spotify's login cookie, `sp_dc` for `spotify.com`. Once it is there, Rust keeps it in the operating system's credential store, answers `login()`, closes the window and tells the main window (`fxm-spotify-login`, with `{ loggedIn }`). Closing the window answers `false`. When the credential store refuses to keep the cookie (a denied keychain prompt, no Secret Service), `login()` rejects with `keychain` and the store's reason.
+- **Tokens.** The session's `requestToken` asks Rust (`token`), which sends `GET open.spotify.com/api/token` with the Spotify provider's TOTP parameters (checked in the forms FXM Connect's bridge accepts), `Cookie: sp_dc=…` and a browser User-Agent. It follows no redirect, reads at most 64 KiB within 10 s, and answers the status and only the token's fields: `accessToken`, `accessTokenExpirationTimestampMs`, `isAnonymous` and `totpVerExpired`. The cookie goes on this one request only, never through the HTTP plugin, so Spotify needs no `unsafe-headers` for it, and a cookie Spotify sets on the way is dropped. At most ten requests a minute, as FXM Connect's bridge allows, counted before the credential store is read. Errors become the `FxmError`s the provider reads: no login is `AuthRequired`, the limit `RateLimited`, a credential store that fails or is missing `Unsupported`.
+- **Logging out** deletes the cookie from the credential store and from Rust's memory, and clears and closes the login window if it is open. The provider keeps its token in its memory until it is told to forget it (3.5's Disconnect does).
+- **Where the cookie is kept:** an entry named after the app's identifier (`io.github.pratyayops.fxm`, account `spotify-login`), through the keyring crate: Keychain Services on macOS, the Credential Manager on Windows, the Secret Service (GNOME Keyring, KWallet) on Linux. The smoke build's identifier is another, so it never touches the entry. Rust reads it once a run and keeps it in memory, zeroed when dropped. A read that failed is remembered for the run too, so `status` and `token` calls don't bring a keychain prompt the user denied back again and again; logging in or out tries the store again. The cookie is never logged, and no message carries it or a token.
+- **The login window** gets no capability, so its pages can call no command, and it goes with the main window. Its frames load only `https:` pages and the `about:` and `blob:` frames pages make (never FXM's own schemes, files, plain `http:` or `data:`). The page itself may only be Spotify's (`spotify.com` and its hosts) or one of the sign-ins Spotify's login offers (`accounts.google.com`, `facebook.com` and its hosts, `appleid.apple.com`): another site goes back to the login page as it commits, and after three such returns the window closes. It opens no other window, downloads nothing (WebView2 and WebKitGTK would otherwise save a page's file to the Downloads folder) and grants no permission a page asks for (camera, microphone, notifications). Its title names the site it shows, as an address bar would ("Log in to Spotify – accounts.spotify.com"), from the moment each page commits, so a page that never finishes loading can't show itself under the last page's title. Its pages see the browser agent the token request sends: the webview's, completed to Safari's on macOS.
+
+Known limits:
+
+- Google's sign-in refuses embedded webviews, so "Continue with Google" is expected to fail, and sign-ins that open a popup fail (the window opens no other window). Spotify's login sends its Google, Facebook and Apple sign-ins to their pages in the same window (Spotify's clean-room log), which the window may show; a sign-in that goes on to another of their hosts (Google's `accounts.youtube.com`, say) goes back to the login page. The window is meant for Spotify's own email and password, or its emailed codes. No real login was tried while the stage was built (the tests use a credential store in memory and local servers): the owner's [manual check](#downloads-and-the-spotify-login-stage-74) is the first.
+- macOS: the app is signed ad hoc (Decision 3), so each build has another code signature, and macOS ties a keychain entry to the signature of the app that made it: expect it to ask once after an update whether FXM may use its entry, where "Always Allow" keeps the login.
+- Linux without a running Secret Service (GNOME Keyring or KWallet) can't keep the login: `login`, `status` and `token` fail with `keychain`.
+
+| Command (`plugin:fxm-spotify\|…`) | What it does | Errors |
+|---|---|---|
+| `status` | Whether a login is kept | `keychain` |
+| `login` | Opens the login window, or brings it forward, and answers once it ends; only while FXM's window is in front | `not-focused`, `window`, `keychain` |
+| `logout` | Forgets the login and closes the window | `keychain` |
+| `token` | A token for the kept login | `logged-out`, `rate-limited`, `bad-request`, `network`, `too-large`, `keychain` |
+
+The protocol facts the login relies on (the login page, the `sp_dc` cookie, the token call with it) are in Spotify's clean-room log (`packages/sources/src/spotify/CLEAN-ROOM.md`).
+
+## Wiring into the web app
+
+Stages 2.9b (the desktop bridge in the web app) and 4.2 (conversion and "Save to device") had not merged when 7.4 was built, and stage 3.5's Settings section, on whose branch 7.4 was built, has no desktop login yet. Until the integration below, the desktop app's downloads go to the webview's storage (the Origin Private File System), as in a browser, and Settings says the desktop's Spotify login comes later. The pieces above are tested against the real download manager, offline store, platform and Spotify provider (`bridge/downloads.test.ts`, `bridge/spotify-login.test.ts`).
+
+1. **Downloads,** in `apps/web/src/features/downloads/runtime.ts`, inside Tauri:
+
+   ```ts
+   const storage = createDesktopDownloadStorage({ rows: () => store.rows() })
+   // DownloadsConfig: { storage, supported: storage.probe(), network: createDesktopDownloadNetwork({ shell }) }
+   ```
+
+   and in `startDownloads`, right after `manager.start()`: `connectDesktopDownloads(manager, storage)`.
+2. **Settings → Downloads:** the folder from `createDesktopDownloadsFolder().current()`, with a button that calls `choose()` from its click.
+3. **Save to device** (stage 4.2): wired in `apps/web/src/app/services/desktop.ts` (`setUpDesktopDeviceSaver()`), called from `apps/web/src/main.tsx` inside Tauri.
+4. **Spotify:** `getAppPlatform()` (`apps/web/src/features/connect/app-platform.ts`) passes `spotifySession: spotifyLogin.session` inside Tauri. Settings → Spotify account, on desktop: in the `logged-out` phase a "Log in to Spotify" button that calls `spotifyLogin.login()` from its click and then checks again; Disconnect also calls `spotifyLogin.logout()`; `spotifyLogin.onChange` checks again. Stage 6.5 has since given Settings that flow for the Android app's login window: the account sync's `services.loginWindow`, a `SpotifyLoginWindow` from `@fxm/platform` (`loginState`, `openLogin`, `logout`). An adapter from `spotifyLogin` to that interface lets the desktop app use the same flow instead ([the account sync's README](../web/src/features/spotify-account/README.md)).
+5. **Site:** the privacy page's sentence about the desktop and Android logins ("once they can connect an account") once the desktop login is wired in.
+
 ## Content security policy
 
 ```
-default-src 'self'; img-src 'self' https: data: blob:; media-src 'self' https: blob:;
+default-src 'self'; img-src 'self' https: data: blob:;
+media-src 'self' https: blob: fxm-media: http://fxm-media.localhost fxm-download: http://fxm-download.localhost;
 connect-src ipc: http://ipc.localhost 'self'; script-src 'self' 'wasm-unsafe-eval' blob:;
 style-src 'self' 'unsafe-inline'
 ```
 
 - `connect-src` has no `https:`: `fetch()`, `XMLHttpRequest`, `WebSocket` and `EventSource` reach only Tauri's IPC (`ipc:` on macOS and Linux, `http://ipc.localhost` on Windows), so every request FXM makes goes through Rust, with its scope and header policy. A stray `fetch()` from page script is blocked instead of going out with the webview's origin and cookies. It doesn't keep page script off the network: see [What page script can reach](#what-page-script-can-reach).
 - `media-src https:` lets `<audio>` play googlevideo URLs directly, as well as Internet Archive's and Jamendo's media hosts and a user's Invidious instance, whose hosts can't be listed at build time. The page can't read those responses. `img-src https:` does the same for artwork.
+- `fxm-media:` and `http://fxm-media.localhost` (its form on Windows) let `<audio>` load the [readable audio path](#the-readable-audio-path) (stage 7.6). `connect-src` doesn't list it: page script can't `fetch()` from it.
+- `media-src fxm-download: http://fxm-download.localhost` lets `<audio>` play downloads from the downloads folder (stage 7.4): the scheme as macOS and Linux name it, and as Windows does. `connect-src` stays without it: page script reads files only through the plugin's commands.
 - At build time Tauri adds the isolation hook's own origin to `default-src`, for its iframe.
 - At build time Tauri adds the SHA-256 hash of every inline script to `script-src`, so the theme script in `apps/web/index.html` keeps running.
 - `blob:` in `script-src` lets the app run the signed YouTube resolver module it downloads from FXM's site (stage 1.13): the module's bytes are checked against their Ed25519 signature first, then loaded from a `blob:` URL made from exactly those bytes, which is revoked once loaded. It also lets the page run its other `blob:` URLs (artwork, audio) as scripts, which would matter only together with an injected `<script>` element naming one. The web app's own policy has no `blob:` there: it gets new code by redeploy. See [packages/platform/src/updates](../../packages/platform/src/updates/README.md).
@@ -270,22 +443,23 @@ style-src 'self' 'unsafe-inline'
 
 ## Live smoke test
 
-Stage 7.2 is done when, in a hidden window on macOS, Windows and Linux, a YouTube Music search succeeds, a VISIONOS URL resolved through the HTTP plugin passes the end-of-file probe, and that track plays to the end. Stage 7.3 is done when three consecutive full tracks play with the window hidden on each OS, including WebView2 and WebKitGTK. The smoke test checks both, through the app's real networking and player:
+Stage 7.2 is done when, in a hidden window on macOS, Windows and Linux, a YouTube Music search succeeds, a VISIONOS URL resolved through the HTTP plugin passes the end-of-file probe, and that track plays to the end. Stage 7.3 is done when three consecutive full tracks play with the window hidden on each OS, including WebView2 and WebKitGTK. Stage 7.6 adds the [readable audio path](#the-readable-audio-path). The smoke test checks all three, through the app's real networking and player:
 
 ```sh
 scripts/run.sh pnpm --filter @fxm/desktop smoke
 ```
 
-- It builds a debug version of the app (`smoke:build`) with the `smoke` feature, whose `src/smoke.rs` prints the page's progress and report and exits, and with `tauri.smoke.conf.json` merged over the config. That file changes only the identifier (`io.github.pratyayops.fxm.smoke`, so the test never touches the app's data), the page (`smoke/`, instead of the web app) and the window: hidden, and never suspended. Release builds never turn the feature on. The smoke build leaves out the tray and the single-instance plugin: runs from different checkouts share the identifier and may overlap on one machine, and the plugin would hand the second run over to the first one's app, which would show its hidden window.
-- Then `smoke/run.mjs` runs it and prints a line per step. The exit code is 0 when no step failed; steps waiting for a stage that hasn't merged don't count as failures. It stops the app after 45 minutes without a report (`FXM_SMOKE_TIMEOUT_MS`).
+- It builds a debug version of the app (`smoke:build`) with the `smoke` feature, whose `src/smoke.rs` prints the page's progress and report and exits, and with `tauri.smoke.conf.json` merged over the config. That file changes only the identifier (`io.github.pratyayops.fxm.smoke`, so the test never touches the app's data), the page (`smoke/`, instead of the web app) and the window: hidden, and never suspended. Release builds never turn the feature on. The smoke build leaves out the tray and the single-instance plugin: runs from different checkouts share the identifier and may overlap on one machine, and the plugin would hand the second run over to the first one's app, which would show its hidden window. On macOS it also never takes the focus from the app in front, and shows no Dock icon or menu bar (an accessory app, stage 7.6): it runs unattended, often while someone works at the Mac.
+- Then `smoke/run.mjs` runs it and prints a line per step. The exit code is 0 when no step failed; steps waiting for a stage that hasn't merged (`WAIT`) and inconclusive ones (`????`) don't count as failures. It stops the app after 45 minutes without a report (`FXM_SMOKE_TIMEOUT_MS`).
 - Stage 7.2's steps (`smoke/steps.ts`): the platform reports native networking; `sw.js_data` issues a visitorData, at the position recorded in the YouTube clean-room log (neither the value nor the IP address next to it is reported); Spotify answers (its server time, which needs no token); a YouTube Music search; a VISIONOS URL whose end-of-file probe passed; that track playing to its end; then the same probe and playback for a 27-second public-domain recording on Internet Archive, whose download URL redirects within the scope.
 - The last of stage 7.2's steps checks the isolation hook in the real frame: it calls the HTTP plugin through Tauri's IPC directly, as any page script can, with a `HEAD` request for that recording and a proxy nothing answers at (`http://127.0.0.1:9`), in `Map`s, which Tauri's serializer turns into objects only after the hook. The host answers only if the hook dropped the proxy.
+- Stage 7.6's step (`smoke/readable.ts`), right after the probe: each verified googlevideo stream, the first of each container (Opus in WebM, AAC in M4A), plays from the `fxm-media:` scheme in a `crossorigin="anonymous"` element through a Web Audio graph (an `AnalyserNode` into a gain of 0), for 6 s from the start, then to its end after a seek to 4 s before it. Where the path should work, Web Audio must read samples, or the step fails: every stream on Windows, and AAC on macOS. On macOS, silence from WebM is what WebKit gives ([The readable audio path](#the-readable-audio-path)); where nobody has checked yet (Linux), silence makes the step inconclusive. The element is muted, except on Windows, where Chromium, and so WebView2, scales what an element hands Web Audio by its volume, 0 while muted (`HTMLMediaElement::EffectiveMediaVolume` and `WebAudioSourceProviderImpl::ProvideInput` in Chromium's source, read 2026-10-26): unmuted and routed, it is heard only through the gain of 0. Every stream is checked and reported before the step fails. The step reports how long each took to start, the largest sample Web Audio read, and, for comparison, what the stream's own URL does in a `crossorigin` element (googlevideo should refuse it) and in a plain one (how long it takes to start there, and its duration).
 - Stage 7.3's steps (`smoke/playback-steps.ts`): where the app runs (the OS and webview versions, `canPlayType` for Opus and AAC and so the YouTube format the app plays, the Media Session and Web Locks); three YouTube Music songs played to the end one after another; three public-domain recordings on Internet Archive played the same way (`smoke/playlists.ts`: three Chopin waltzes from Musopen's recordings of his complete works, which Musopen released under CC0; 185.5, 184.2 and 175.8 s). Each playlist goes through the app's player, stream lifecycle and desktop bridge, connected as the web app connects them (`smoke/queue-player.ts`), and passes when every track ends on its own, the Web Lock is held while music plays and the Media Session shows each title. The report also says when each track started, counted from when the page loaded: in the hidden window, how long the page had been hidden. The page notes a start when it next gets to run, so on a busy machine the times run late, never early.
 - Playback is muted, which makes the hidden page's case harder: a page that plays nothing audible is the first to be throttled.
 - **Past five minutes.** Chromium, and so WebView2, throttles a hidden page's timers hardest (intensive wake-up throttling) once the page has been hidden for 5 minutes and silent for 30 seconds, and muted audio is silent. The free playlist plays for 9 minutes, longest first, so even with nothing before it the second waltz ends, and the third starts, past the 5-minute mark: on WebView2, a run whose last track started after 5:00 shows a change of track and a whole track under that throttling. The first runs below played a playlist of 2 minutes, which ended before it.
-- It sends 3 requests to YouTube (a few more once the resolves run), 1 to Spotify and a few to Internet Archive, plus the tracks' own. Run it from a residential connection: YouTube's bot checks single out datacenter addresses.
+- It sends about 4 requests to YouTube (`sw.js_data`, the search, the `/player` call, with the session's own), 1 to Spotify, a few to Internet Archive, and about 20 to googlevideo (the probes, the readable path's blocks, its comparisons and the tracks themselves). Run it from a residential connection: YouTube's bot checks single out datacenter addresses.
 
-**The swap.** Stages 1.3 (the YouTube Music provider) and 1.4 (the stream resolver) had not merged when 7.2 and 7.3 were built. `smoke/youtube.ts` and `youtubeSongs` in `smoke/playlists.ts` are the only places the test touches them: until then, the search is one plain InnerTube call in the CORS-simple shape, and the resolves and the three songs wait. Their comments show the few lines that put the real providers in their place.
+**The swap.** Stages 1.3 (the YouTube Music provider) and 1.4 (the stream resolver) had not merged when 7.2 and 7.3 were built, so the search was one plain InnerTube call and the resolve waited. Stage 7.6 put them in (`smoke/youtube.ts`): the search is 1.3's, and the resolve 1.4's ladder with its end-of-file probe, on one session, as the web app has them. The three YouTube Music songs of stage 7.3 (`youtubeSongs` in `smoke/playlists.ts`) still wait: the player's stream lifecycle needs the ladder as a `StreamSource`, and that adapter lives in the web app (`youtubeStreamSource`, `apps/web/src/app/services/youtube.ts`), which this test can't import.
 
 **Results.**
 
@@ -297,10 +471,12 @@ scripts/run.sh pnpm --filter @fxm/desktop smoke
 | 2026-10-26 | macOS 15.5 (Apple M4), WKWebView (WebKit 20621.2.5.11.8), residential connection in India, with stage 7.3's steps | Passed, with the VISIONOS steps and the three YouTube Music songs waiting for stage 1.4. Stage 7.2's steps as above. `canPlayType` answered `probably` for Opus and AAC, so the app plays Opus 251 there; the page had the Media Session and Web Locks and saw itself `hidden`. The three Internet Archive recordings of the first, 2-minute playlist played to the end one after another in the hidden window, muted, through the app's player (64.0 + 31.4 + 26.7 s of MP3), with the Web Lock held while they played and the Media Session showing each title. The machine was heavily loaded (a load average over 100), so the run took about 6 minutes |
 | 2026-10-26 | macOS 15.5 (Apple M4), WKWebView (WebKit 20621.2.5.11.8), residential connection in India, with the 9-minute playlist | Stage 7.3's steps passed. The three waltzes played to the end one after another in the hidden window, muted, through the app's player (185.5 + 184.2 + 175.8 s of MP3), with the Web Lock held while they played and the Media Session showing each title. They started 0:10, 3:16 and 6:27 after the page loaded, so the last change of track and the whole last waltz fell past the 5-minute mark. The step took 11:49 for 9:06 of music: the third waltz ended about two and a half minutes late, while the machine's load average reached 96. The run as a whole failed on one of stage 7.2's steps: its Internet Archive recording didn't start (`play()` refused with `NotSupportedError`, networkState 3) right after its probe got a 206, while another checkout's run of the same step passed minutes earlier |
 | 2026-10-26 | The same, run again | Passed, with the VISIONOS steps and the three YouTube Music songs waiting for stage 1.4. Stage 7.2's Internet Archive recording played to the end this time (26.7 s). The three waltzes played to the end one after another in the hidden window, muted, with the Web Lock held while they played and the Media Session showing each title. The report has them starting 1:15, 3:52 and 9:10 after the page loaded, but with the load average between 60 and 75 the step took 14:30 for 9:06 of music: the page fell behind for minutes at a time, and noted each start only when it next ran, so those times run late |
+| 2026-10-26 | macOS 15.5 (Apple M4), WKWebView (WebKit 20621.2.5.11.8), residential connection in India, with the real search and resolve (stage 7.6) | Every step but one passed, with the three YouTube Music songs waiting for a stream source. For the first time in the app, stage 1.3's search found "Creep" by Radiohead, stage 1.4's ladder resolved it with VISIONOS and its end-of-file probe passed (Opus 251), and the track played to its end in the hidden window, muted (238.7 s): stage 7.2's done-when on macOS. Stage 7.6's readable path played both streams from `fxm-media:`, before the block cache, so each of WebKit's 137 requests went on to googlevideo. The three waltzes played to the end one after another (they started 6:11, 9:39 and 12:58 after the page loaded). The run failed on stage 7.2's Internet Archive recording, which stalled at 0 s with nothing loaded (readyState 0) right after its probe got a 206, as in an earlier run; the next run played it |
+| 2026-10-26 | The same, with the block cache | Passed, with the three YouTube Music songs waiting for a stream source. The search, the VISIONOS probe and the whole track (238.7 s) as in the run before. The readable path's streams started 2.0 s (Opus) and 1.1 s (AAC) after loading, against 0.3 and 0.8 s straight from googlevideo; Web Audio read samples up to 0.53 from the AAC stream and silence from the Opus one; WebKit's 137 requests to the scheme took 8 fetches of 1 MiB from googlevideo, 4 per file. The Internet Archive recording played to the end (26.7 s), and the waltzes started 5:05, 8:11 and 11:37 after the page loaded |
 
 In both runs of the 9-minute playlist the hidden, muted page fell minutes behind real time while the machine was that busy. A run on an idle machine is still to be recorded.
 
-Still to run: the VISIONOS steps and the three YouTube Music songs (after 1.4 merges), and Windows (WebView2) and Linux (WebKitGTK), which need those machines: see the [manual check](#windows-and-linux).
+Still to run: the three YouTube Music songs (once the `ytm` stream source moves into a package), and Windows (WebView2) and Linux (WebKitGTK), which need those machines: see the [manual check](#windows-and-linux).
 
 **Hidden windows.** With WebKit's default policy for views that aren't visible, the page in the hidden window stopped while the muted track played: neither media events nor timers fired again, and the test hung. With `backgroundThrottling` set to `disabled` (WebKit's `inactiveSchedulingPolicy` none, macOS 14 and later), the track played to its end. Since stage 7.3 the app's own window has the same setting, and Windows and Linux hold a Web Lock (see [Background playback](#playback-and-os-integration)).
 
@@ -333,6 +509,33 @@ Build the app (`make desktop-build`) and open `FXM.app`:
    - Turn the network off and play a queue of a few songs until the player gives up: the menu's first line says "Can't play: open FXM to see why", the tooltip names the song (Windows), and choosing the line shows the window.
    - Media keys and the system's controls: on Windows the media flyout shows the song and its artwork, names the app "Unknown app" (WebView2Feedback#2236) and its buttons work; on Linux, `playerctl -l` lists a player if WebKitGTK provides MPRIS, and `playerctl play-pause` works.
 
+### Downloads and the Spotify login (stage 7.4)
+
+Once they are wired into the web app ([above](#wiring-into-the-web-app)), on each OS, with a build of the app:
+
+**Downloads**
+
+- Settings shows the downloads folder, `Music/FXM` in your user folder. Download an album of three songs: each appears there as "Artist - Title.webm" (or `.m4a`), plays in a media player that reads its format (VLC reads both), and plays in FXM with the network off.
+- While a song downloads, `Music/FXM/.fxm-partial` holds a file named like a UUID, which leaves it when the song is complete (macOS shows hidden files in Finder with ⌘⇧.).
+- Put a file of your own with a song's name in the folder ("Artist - Title.webm"), then download that song: FXM's file gets "(2)", and yours is untouched.
+- Remove a download in FXM: its file leaves the folder, and your own files stay.
+- Reload the window while a song downloads (F5 on Windows; on macOS and Linux, the Reload button of the web app's error page, if it shows): the download continues after the reload, rather than failing with a storage error a minute later.
+- Choose another folder in Settings: the system's folder picker opens over FXM. Download a song: it goes to the new folder, and the earlier ones still play.
+- Choose a folder on a USB drive, eject the drive and download: the download fails and says the folder is missing, and nothing appears on the system disk.
+- Save a download in another format (stage 4.2): the copy appears in the folder next to the download.
+
+**Spotify login**
+
+- Settings → Spotify account → Connect, then log in: a window titled "Log in to Spotify – accounts.spotify.com" opens. Log in with your email and password: the window closes by itself, Settings says connected, and the sync runs.
+- The credential store has an entry `io.github.pratyayops.fxm` with the account `spotify-login`: Keychain Access on macOS, Credential Manager on Windows, Seahorse or KWalletManager on Linux.
+- Quit FXM and open it again: still connected, without logging in again.
+- In a debug build's Web Inspector, local storage, IndexedDB and the console hold no `sp_dc` and no token (Spotify's tokens start with `B`).
+- Disconnect: the credential store's entry is gone, and a login window that was open closes.
+- Close the login window without logging in: Settings says you aren't logged in.
+- In the login window, follow a link to a site that isn't Spotify's, if the page has one: the window goes back to the login page, and its title never names that site for long.
+- macOS, after an update: when asked whether FXM may use its keychain entry, click Deny. Settings says the keychain refused, and opening Settings again doesn't ask again until you log in or out.
+- "Continue with Google" fails, as Google refuses embedded webviews: note what the window shows.
+
 ### Results of the manual check
 
 | Date | OS and version | Webview | Result |
@@ -340,6 +543,129 @@ Build the app (`make desktop-build`) and open `FXM.app`:
 | | macOS | | Not run yet |
 | | Windows | | Not run yet |
 | | Linux | | Not run yet |
+| | macOS: downloads and the Spotify login (stage 7.4) | | Not run yet: needs the web app's wiring |
+| | Windows: downloads and the Spotify login (stage 7.4) | | Not run yet: needs the web app's wiring |
+| | Linux: downloads and the Spotify login (stage 7.4) | | Not run yet: needs the web app's wiring |
+
+## Releases
+
+Every release builds the desktop app: `release.yml` calls `.github/workflows/desktop-release.yml` with the commit and version it releases, then publishes what that uploads with the rest of the release ([docs/WORKFLOW.md, "Releases"](../../docs/WORKFLOW.md#8-releases)). tauri-action builds each target on a runner of its own, with `src-tauri/tauri.release.conf.json` merged over the config, which turns on the updater's files and bundles the [third-party notices](#third-party-notices); Windows takes five jobs, so that its code-signing key never meets the build's code (Signing, below):
+
+| Target | Runner | Files in the release |
+|---|---|---|
+| macOS, Apple silicon | `macos-latest` | `fxm-desktop-<version>-macos-arm64.dmg`, and its `.app.tar.gz` for the updater |
+| macOS, Intel | `macos-latest`, cross-compiled | `fxm-desktop-<version>-macos-x64.dmg`, and its `.app.tar.gz` |
+| Windows x64 | `windows-latest` | `fxm-desktop-<version>-windows-x64-setup.exe` (NSIS, for one account) and `-windows-x64.msi` (for every user) |
+| Linux x64 | `ubuntu-22.04` | `fxm-desktop-<version>-linux-x64.deb` and `-linux-x64.AppImage` |
+| Linux arm64 | `ubuntu-22.04-arm` | `fxm-desktop-<version>-linux-arm64.deb` and `-linux-arm64.AppImage` |
+
+And `latest.json`, the updater's manifest. `release/targets.ts` lists the targets and their files, and R.1's catalog (`fxm_release_catalog` in `scripts/release-lib.sh`) the same files, which a test keeps equal. Every name follows the release's own, `fxm-desktop-<version>-<os>-<cpu>`, with x64 and arm64 whatever a format calls them; `latest.json` alone has a fixed name, which installed apps look up. Linux builds on Ubuntu 22.04, so its files need glibc 2.35 or later. No `.rpm`: other distributions get the AppImage, and Flathub with stage R.3. How users install each file is in [INSTALL.md](INSTALL.md).
+
+**Signing.**
+
+- **macOS:** signed ad hoc (`bundle > macOS > signingIdentity` `"-"`), with the hardened runtime that Tauri turns on, and not notarized: FXM joins no Apple program ([docs/ARCHITECTURE.md §1](../../docs/ARCHITECTURE.md#non-goals)). Apple silicon calls an unsigned app from the internet "damaged"; signed ad hoc, it gets Gatekeeper's warning and "Open Anyway". The build checks the signature (`codesign --verify --deep --strict`, `Signature=adhoc`). `make desktop-build` signs ad hoc too, so local builds match: on 2026-10-26, on macOS 15.5 (Apple M4), `codesign --verify --deep --strict` passed with `flags=0x10002(adhoc,runtime)` and sealed resources, and `spctl --assess` rejected the app, as Gatekeeper does until the user chooses "Open Anyway". No Homebrew cask while the app isn't notarized: Homebrew disables casks that fail Gatekeeper.
+- **Windows:** unsigned for now, so SmartScreen warns about the installers and Smart App Control blocks them. Stage 7.6 made the release sign them once a certificate is there, in five jobs, so that the certificate's key never meets the build's code (`release/windows-signing.ts`):
+  1. `windows-build` compiles `fxm.exe` and makes both installers with `tauri build`, whose own signing runs this repository's hook (`release.ts windows-hook`) instead of signtool: it collects each file Tauri would sign before packing it, and signs nothing. Those are `fxm.exe`, once for each installer, as the bundler writes the bundle type into a copy for each, and the NSIS plugins.
+  2. `windows-sign-app` checks those files and signs them: the two copies of `fxm.exe` may differ in their bundle type alone, and the plugins must be the ones Tauri downloads, by SHA-256, so the build can't get anything else signed.
+  3. `windows-bundle` makes the installers again around the same `fxm.exe` (`tauri bundle`), with the hook putting the signed copy of each file where Tauri packs the same bytes, and checks that every signed file went in.
+  4. `windows-sign-installers` signs the two installers.
+  5. `windows-check` unpacks them (the MSI with an administrative install, the NSIS installer with 7-Zip) and checks the signature of each installer, of the `fxm.exe` inside each and of the NSIS plugins: signed by the job's certificate and timestamped.
+
+  Only the two signing jobs can read the certificate, from the `windows-signing` environment's secrets (`WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`, which `release.yml` passes on by name, as GitHub needs for an environment's secret to reach a called workflow), and they run nothing but GitHub's own actions, PowerShell (`release/windows-certificate.ps1`), the Windows SDK's signtool and `release.ts`. The NSIS uninstaller stays unsigned: NSIS makes it while it packs the installer, so signing it would take NSIS, build code, in a job with the key ([INSTALL.md](INSTALL.md#windows) says what that means with Smart App Control on). Without a certificate, a release ships `windows-build`'s unsigned installers and says so; a dry run signs with throwaway certificates, imported as a release's certificate would be, or, with `windows-unsigned`, takes the unsigned installers as such a release does. Where the certificate comes from (SignPath Foundation or OSSign for free, Certum as the paid fallback), the applications to send and the setup are in [docs/CODE-SIGNING.md](../../docs/CODE-SIGNING.md).
+- **Linux:** nothing to sign. Each release's `SHA256SUMS` and attestations cover every platform's files.
+
+**GStreamer.** WebKitGTK plays audio with GStreamer: Opus, Vorbis, MP3 and FLAC need its base and good plugins, and AAC (YouTube's AAC 140, and the itag 18 fallback) needs gst-libav.
+
+- The `.deb` depends on `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-libav` and an audio output (`gstreamer1.0-pulseaudio | gstreamer1.0-alsa`), besides what Tauri adds itself (`libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libayatana-appindicator3-1`), in the `sound` section. Debian's and Ubuntu's WebKitGTK depend on base and good already, but Ubuntu's only suggests gst-libav, which is in universe there.
+- The AppImage bundles GStreamer (`bundleMediaFramework`), so it plays with its own copy and none of the host's plugins. The release installs base, good and the audio outputs only, all LGPL, and `release/gstreamer-check.sh` stops a build that would bundle gst-libav, ugly or bad: gst-libav decodes with Ubuntu's FFmpeg, which has GPL parts. So the AppImage plays Opus, Vorbis, MP3 and FLAC, but no AAC: a song that only resolves to AAC plays with the `.deb`, not with the AppImage. An LGPL-only FFmpeg build in the AppImage would fix that: not done.
+
+**The AppImage's tools.** The bundler makes the AppImage with tools that it downloads from GitHub releases the first time and runs unchecked: the AppImage's entry point (`AppRun`), linuxdeploy and linuxdeploy's AppImage plugin, whose `continuous` release is rebuilt every month. The plugin's appimagetool downloads the AppImage runtime as well, the first bytes of the file, from type2-runtime's `continuous` release. The release signs the AppImage with the updater key, so whatever those tools put into it would reach every installed AppImage as an update. So each Linux build first fetches them, and the runtime, from releases that aren't rebuilt (`release.ts appimage-tools`), checks each against the SHA-256 in `release/appimage-tools.ts`, and puts them in the bundler's tools folder (`target/.tauri`, with `useLocalToolsDir`), which it looks in before it downloads anything; appimagetool gets the runtime as `LDAI_RUNTIME_FILE`. A file that doesn't match stops the build before anything runs it. After the build, a check stops the job if the folder holds a tool that the bundler fetched itself, or if an AppImage doesn't start with the pinned runtime, byte for byte but for the 16-byte digest that appimagetool writes into it. `desktop.yml`'s builds, whose files are never released, still let the bundler fetch them.
+
+**Jamendo.** The web app in the installers is built with the deploy's Jamendo switch, the repository variable `FXM_JAMENDO_CLIENT_ID` ([packages/sources/src/jamendo/README.md](../../packages/sources/src/jamendo/README.md)), so the desktop app offers Jamendo exactly when the deployed web app does.
+
+**The updater's files.** `tauri build` makes them only with a signing key (`TAURI_SIGNING_PRIVATE_KEY`), which it signs them with. The build jobs run the code of hundreds of crates and npm packages, so they never get the updater key: each one makes a throwaway key (`release.ts build-key`), and Tauri warns that it doesn't match the apps' public key. The sign job then gathers every build's files, signs the ones the updater installs with the updater key (`release.ts sign`, with Node's own crypto in `release/minisign.ts`: the job installs nothing), writes `latest.json` and checks every signature against the public key the apps carry, as each platform's updater will.
+
+**Dry run.** Start `desktop.yml` by hand with `release-dry-run` (`scripts/run.sh gh workflow run desktop.yml --ref <branch> -f release-dry-run=true`, or Actions → Desktop → Run workflow). It runs `desktop-release.yml` on the branch's commit with the version in `apps/desktop/package.json`: the notices job writes the third-party notices, every target builds, its apps carrying its build's throwaway public key in place of FXM's, the Windows files are code-signed with throwaway certificates (one in each signing job, imported as a release's certificate would be), and the sign job signs with a throwaway key of its own, so no installed app would accept a dry run's update. The files stay with the run, as artifacts: `release-desktop`, the release's files and `latest.json`, for 30 days, and each target's own for 7. Nothing is published or tagged, and no secret is read. Add `-f windows-unsigned=true` to try a release without a Windows certificate instead, as FXM's releases are until a signing service accepts it: no Windows file is signed, the bundling and second signing jobs are skipped, the check makes sure nothing is signed, and `release-desktop` carries `windows-build`'s unsigned installers. Locally, `make desktop-build` builds this machine's target without the updater's files, so it needs no key, and without the third-party notices.
+
+The first dry run, on 2026-10-26 ([run 40264753607](https://github.com/Pratyay-ops/FXM/actions/runs/40264753607), version 0.0.0), passed on every target. Its `release-desktop` held the ten installers and updater files (from 4.1 MB for the Windows installer to 95 MB for the x64 AppImage) and `latest.json`, with the 13 platforms each signed for version 0.0.0, and `scripts/release-collect.sh` took all eleven. Both `.app.tar.gz` held `FXM.app` alone, without AppleDouble files, its ad-hoc signature valid once extracted (arm64 and x86_64). The arm64 `.deb` asked for `gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav, gstreamer1.0-pulseaudio | gstreamer1.0-alsa, libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0`, and both AppImages bundled the GStreamer plugins of base (28), good (72), alsa, gl, x and GStreamer's core only. `gstreamer1.0-pulseaudio` brought no plugin of its own: since Debian 11 and Ubuntu 22.04 it is a transitional package, and the PulseAudio plugin is part of good. Where a distribution drops it, the `.deb`'s dependency falls back to `gstreamer1.0-alsa`.
+
+The second, also on 2026-10-26 ([run 40274843619](https://github.com/Pratyay-ops/FXM/actions/runs/40274843619)), built the AppImages with the pinned tools and passed on every target. Each Linux job fetched the four files with their pinned SHA-256, the bundler downloaded none of them (the first run's log shows its three downloads), and the tools folder held nothing else after the build. The x86_64 AppImage's first 944,632 bytes were those of type2-runtime 20251108, but for one run of 16 bytes, the digest; the runtime check, added after this run, accepts that AppImage. The third ([run 40277684121](https://github.com/Pratyay-ops/FXM/actions/runs/40277684121)), with that check, passed on every target too: both AppImages, x86_64 and aarch64, started with the pinned runtime, and the bundler again downloaded nothing.
+
+
+### Third-party notices
+
+Every installer carries `third-party-notices.txt` among the app's resources (`bundle > resources` in `tauri.release.conf.json`): in `FXM.app/Contents/Resources` on macOS, next to `fxm.exe` on Windows, and in `/usr/lib/FXM` in the `.deb` and the AppImage. Settings → About → Third-party notices shows it in the app: the web app's composition root connects it inside Tauri (`connectDesktopNotices` in `apps/web/src/app/services/desktop.ts`), and opening it reads the file through the bridge (`readThirdPartyNotices`) and `src/notices.rs`. Local and development builds carry none: About then says so, and links the notices on FXM's site. The command takes no arguments and reads that one file only, behind its `allow-third-party-notices` permission, which `default.json` grants to the main window's own webview, like the app's other commands. The release workflow's notices job writes the file once for all five targets (`release.ts notices`, `release/notices.ts`):
+
+- **Part 1, the Rust crates**, from `cargo metadata --filter-platform` for each target, followed from the app's crate along normal dependencies: build and dev dependencies, and proc macros with what only they use, run while the app compiles and none of their code ends up in it. Each crate is listed with its licence, its repository and the targets that include it, then come the licence, copying, copyright and notice files from each crate's source code as crates.io publishes it, deeper ones included (ring's once_cell polyfill, regex-syntax's Unicode tables), every text once with the crates it comes with. The crates that FXM may ship only under the MPL-2.0 are listed with crates.io's download of their source code, as the MPL asks of an executable (section 3.2). Every crate must come from crates.io. On 2026-10-26, with stage 7.4's crates: 400 crates, 254 distinct licence texts, about 790 KB, with cssparser, dtoa-short, option-ext and selectors under the MPL-2.0.
+- **Part 2, the web app**: make dist's `third-party-notices.txt`, as the notices job's `make dist` writes it ([scripts/build-dist/README.md](../../scripts/build-dist/README.md)), which holds the web app's packages with the rest of FXM's site. It composes without stage 4.2's ffmpeg core (from an empty `FXM_FFMPEG_CORE_DIR`, with `CI: false`, as outside CI, where make dist doesn't require the core), since the desktop app's web build doesn't include it.
+
+The licence policy is make dist's (`ACCEPTED_LICENCES` in `scripts/build-dist/src/licenses.ts`: GPL and AGPL never), and the notices job stops the release on anything it can't cover:
+
+- a licence outside that policy, until a review in `CRATE_LICENCE_OVERRIDES`: webpki-roots' CDLA-Permissive-2.0, Mozilla's root certificates as data;
+- a crate that ships no licence text, until a review in `REVIEWED_CRATE_TEXTS` says which licence its expression offers FXM and where that licence's text comes from: FXM's own Apache License 2.0, another crate of the same project (selectors takes cssparser's MPL-2.0, alloc-stdlib alloc-no-stdlib's BSD-3-Clause), or the repository's licence file at a pinned commit, copied into `release/licences/` with its SHA-256 (objc2, block2, objc2-encode and objc2-foundation; webview2-com and webview2-com-sys; dlopen2). Twenty crates on 2026-10-26;
+- licence files deeper in a crate, which count unless `NESTED_EXCLUSIONS` says why they don't apply: libdbus-sys' copy of D-Bus's source, which it compiles only with its `vendored` feature.
+
+A review holds while the crate's licence expression stays the same: when one changes, check the crate again and update its entry. desktop.yml's Linux build checks the crates the same way on every push (`release.ts notices` without `--web` and `--out`), so a dependency update that would stop a release fails there first. After `tauri build`, each build job checks that its installers carry the notices job's file, byte for byte: in `FXM.app` and in the `.deb`, and on Windows (`windows-build`), whose NSIS installer and MSI that job doesn't unpack, in the copy that `tauri build` puts next to `fxm.exe` from the same resources. `windows-bundle` packs the same file into the installers it makes around the signed files, and `tauri bundle` stops without it.
+
+Still to do:
+
+- The AppImage bundles shared libraries from Ubuntu 22.04 (WebKitGTK, GTK, GStreamer and what they need, mostly under the LGPL), whose licences and source code are Ubuntu's packages'. The notices don't list them yet.
+- The desktop app's web build (`build:desktop`) has no ffmpeg core: make dist puts stage 4.2's core into the deployed app's `ffmpeg/` folder only, so the desktop app can't convert what it saves yet. Once the installers carry the core, the notices job's `make dist` must compose with it too, so that its notice comes along.
+
+## Updates
+
+The app looks for a newer version and installs it once the user agrees (`src/updater.rs`), through tauri-plugin-updater. Only Rust uses the plugin: the web app's capability grants none of its commands, so no page script, a signed resolver module included, can check, download or install anything.
+
+- **When.** In release builds that carry a real key only: 10 seconds after FXM starts, then every 24 hours while it runs (it can stay in the tray for days), or an hour after a check that failed. Debug builds (`make desktop-dev`, the smoke test) and builds with the placeholder never look.
+- **Where.** `https://github.com/Pratyay-ops/FXM/releases/latest/download/latest.json` (`plugins > updater > endpoints`): the latest release's manifest, which GitHub redirects to its download host. The request carries the plugin's User-Agent, `tauri-plugin-updater/<version>`. The site's privacy page says that the apps check GitHub for updates.
+- **Asking.** A native dialog, as when FXM asks before contacting a new host (rfd), and only while FXM's window is in front: never over another app, never from the tray, where the offer waits for the window. "Later" is the button Return presses on macOS and Windows, and the next check offers the version again. "Install and Restart" downloads it, with the progress in the window's title, checks it, installs it and starts FXM again. A failure is told in a message, with the release page's address.
+- **Stalls.** The check and the download give up when nothing arrives for a minute (and connecting gives up after 30 s; the whole check, `latest.json`, after a minute), as when a laptop sleeps or the Wi-Fi changes mid-download: without a limit, reqwest would wait for ever, the title would stay at its last percentage and FXM would look for updates again only after a restart. A download that gave up is told like any other failure.
+- **Installing.** macOS replaces `FXM.app` where it is (with an administrator's password when its folder needs one); Windows runs the new NSIS installer or MSI in passive mode (`plugins > updater > windows > installMode`), which closes FXM and opens it again; Linux replaces the AppImage. The plugin picks the file by the bundle the running app came from: the bundler marks each bundle's executable, and `latest.json` lists `<os>-<arch>-<bundle>` for each (`darwin-aarch64-app`, `windows-x86_64-msi`, `linux-x86_64-deb`, …), and `<os>-<arch>` for an app without a mark (the `.app.tar.gz`, the NSIS installer, the AppImage). So an MSI installation never gets the NSIS installer, nor a `.deb` installation the AppImage.
+- **The `.deb`.** apt installed it, so apt updates it: for a `.deb` installation the offer names the new version and the file to install with `sudo apt install`, and its button, "Open Release Page", opens the release in the browser. FXM installs nothing itself there, because the plugin would run `dpkg -i` through pkexec and, when that fails or the user cancels the system's password prompt, ask for the password again in a dialog of its own (zenity or kdialog), pipe it to `sudo -S`, and fall back to `sudo` in a terminal last: cancelling wouldn't cancel the install, and the user's password would pass through FXM. `latest.json` still lists the `.deb`s, so such an installation finds its new version.
+- **Trust.** The plugin installs a download only when its signature holds under the public key in `tauri.conf.json` (minisign, Ed25519). `requireSignedVersion` also has it check the version that the signature's trusted comment names against the version that `latest.json` announces: `latest.json` itself isn't signed, and without the check, whoever could serve one could pair a new version number with an older, validly signed release. No `dangerous…` setting, and no `allowDowngrades`.
+
+### The updater key
+
+A minisign key pair (Ed25519), made with the Tauri CLI. Every app carries the public key, which is committed in `tauri.conf.json`; the secret key signs every release, and only the release workflow's sign job gets it, from the `desktop-updater` environment, once the owner has approved the run. FXM's public key is in `tauri.conf.json` (`chore(desktop): trust the updater key`), and the secret key and its password are secrets of that environment: the steps below set them up. Before that commit, `tauri.conf.json` held a placeholder, and a placeholder there again would stop every release at its first job (`release.ts check`) and keep every build from looking for updates.
+
+1. Make the pair outside the repository, with a password, which the CLI asks for twice. It never overwrites an existing key without `--force`. Give it an absolute path: `pnpm exec` runs in `apps/desktop`.
+
+   ```sh
+   mkdir -p ~/FXM-keys && chmod 700 ~/FXM-keys
+   scripts/run.sh pnpm --filter @fxm/desktop exec tauri signer generate -w ~/FXM-keys/fxm-desktop-updater.key
+   ```
+
+   It writes the secret key to `fxm-desktop-updater.key`, readable by you only, and the public key to `fxm-desktop-updater.key.pub`, each as one line of base64.
+2. Put the public key, the content of `fxm-desktop-updater.key.pub`, in `plugins > updater > pubkey` in `src-tauri/tauri.conf.json` in place of the placeholder, and commit it (`chore(desktop): trust the updater key`).
+3. Set up the `desktop-updater` environment once, before adding the key: only runs on `main` may use it, and you approve each one, so every release waits for you before its sign job gets the key. Neither a pushed branch with a changed workflow nor a pull request merged into `main` by mistake, or by a tool, can then sign anything. On GitHub, open **Settings → Environments → New environment**, name it `desktop-updater` and click **Configure environment**; under **Deployment branches and tags**, choose **Selected branches and tags** and add a rule for the branch `main`; under **Required reviewers**, add yourself, and leave **Prevent self-review** off so that you can approve your own releases. Or, from the repository folder:
+
+   ```sh
+   owner_id=$(scripts/run.sh gh api users/Pratyay-ops --jq .id)
+   scripts/run.sh gh api -X PUT repos/Pratyay-ops/FXM/environments/desktop-updater --input - <<EOF
+   {
+     "reviewers": [{ "type": "User", "id": $owner_id }],
+     "prevent_self_review": false,
+     "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+   }
+   EOF
+   scripts/run.sh gh api -X POST repos/Pratyay-ops/FXM/environments/desktop-updater/deployment-branch-policies \
+     -f name=main -f type=branch
+   ```
+
+   The sign job names the environment, so a release run would create it empty, with neither rule, if it didn't exist yet. Keep `main` protected and admin rights to yourself, as [Protect the store keys](../extension/README.md#protect-the-store-keys) says for the `stores` environment: whoever can push to `main` directly, or change the environment, can get around both rules.
+4. Add the secret key and its password as secrets of that environment, never as repository secrets, which a workflow run from any pushed branch can read:
+
+   ```sh
+   scripts/run.sh gh secret set TAURI_SIGNING_PRIVATE_KEY --env desktop-updater < ~/FXM-keys/fxm-desktop-updater.key
+   scripts/run.sh gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env desktop-updater
+   ```
+
+   `release.yml` passes both names on to `desktop-release.yml`, as GitHub needs for an environment's secret to reach a called workflow's job, and the sign job, which names the environment, gets the environment's values. When a release run reaches it, GitHub asks you to approve (**Review deployments** on the run's page): the sign job, and so the release, waits until you do.
+5. Keep the secret key and its password offline too, in a password manager. Without them, no installed app can be updated any more, and their users would have to install the next version by hand. Whoever has both can sign updates that every installed FXM accepts, wherever they manage to publish them.
+
+`release.ts sign` refuses a key whose public key isn't the one in `tauri.conf.json`, since the apps would refuse every update it signs. Changing keys therefore takes one release signed with the old key whose apps carry the new public key, which needs a one-off change to that check; it hasn't been needed.
+
+Still to check, once two releases are out: an update from one to the next on each OS, to record in the [manual check's results](#results-of-the-manual-check). On macOS that includes whether App Management (System Settings → Privacy & Security, macOS 13 and later) asks before an app signed ad hoc replaces its own bundle, and on Windows whether the passive installer runs without a SmartScreen prompt.
 
 ## Maintenance
 
@@ -354,6 +680,9 @@ Build the app (`make desktop-build`) and open `FXM.app`:
 | Crates | `src-tauri/Cargo.lock` | See below |
 | `@tauri-apps/cli`, `@tauri-apps/api` | `package.json` | pnpm's `minimumReleaseAge` applies. Keep `@tauri-apps/api` on the same minor version as the `tauri` crate: `tauri build` refuses mismatched versions |
 | `@tauri-apps/plugin-http` | `packages/platform/package.json` | The same minor version as the `tauri-plugin-http` crate (2.8), for the same reason |
+| `tauri-plugin-updater` | `src-tauri/Cargo.toml` | Without its `zip` feature, which only reads Tauri 1's zipped and tarred bundles. No JavaScript package: only Rust uses it |
+| tauri-action | `.github/workflows/desktop-release.yml` | v1.0.0, pinned to its commit like every action |
+| AppImage tools | `release/appimage-tools.ts` | The files the CLI's bundler looks for when it builds an AppImage (`AppRun`, linuxdeploy `07333c6` and its AppImage plugin `1-alpha-20250213-1`) and the AppImage runtime (type2-runtime `20251108`), each with its SHA-256, for `@tauri-apps/cli` 2.12.2 (`TAURI_CLI`). A test and the release workflow refuse any other version of the CLI until they are refreshed; see below |
 
 Cargo has no stable equivalent of pnpm's `minimumReleaseAge`, so re-resolve the whole lockfile with a publish-date cutoff 14 days back:
 
@@ -366,5 +695,9 @@ RUSTC_BOOTSTRAP=1 ../../../scripts/run.sh cargo generate-lockfile -Zunstable-opt
 `RUSTC_BOOTSTRAP=1` unlocks Cargo's unstable `--publish-time` flag for this one command, which only resolves versions and compiles nothing. Builds always use `--locked` in CI.
 
 **glib stays at 0.18.** On Linux, Tauri builds its windows on GTK 3 through gtk-rs's gtk 0.18, which requires glib 0.18. glib before 0.20 has an unsound iterator, `VariantStrIter`, which only `Variant::array_iter_str()` returns ([GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g)). gtk 0.19 moved to the fixed glib 0.22, but on 2026-10-26 no Tauri release allows it: tauri 2.12.5 and 3.0.0-alpha.5, wry 0.57.1, tao 0.37.2, muda 0.21.2, tray-icon 0.26.1 and webkit2gtk 2.0.2 all require gtk 0.18. Neither FXM's code nor any crate in its Linux build calls `array_iter_str()`, and the macOS and Windows builds contain no glib at all. Update glib when Tauri moves on, and FXM's own gio with it: gio follows the glib that GTK uses, since a newer gio would add a second glib instead of replacing the old one.
+
+**Signatures.** `release/minisign.ts` reads and writes the formats of the minisign crate 0.9, which the Tauri CLI 2.12 signs with, and minisign-verify 0.3, which tauri-plugin-updater 2.13 checks with, and writes the trusted comment as the CLI does (`timestamp:…`, `file:…`, `version:…`). Its tests make key pairs and signatures with the Tauri CLI from `node_modules`, and a Rust test checks one of its signatures with minisign-verify (`test/fixtures/updater`), so a change to either side's format fails them. After updating the Tauri CLI or the plugin, compare `src/helpers/updater_signature.rs` (tauri-cli) and `verify_signature` (tauri-plugin-updater) between the releases.
+
+**AppImage tools.** After updating `@tauri-apps/cli`, refresh `release/appimage-tools.ts` before the next release. Look up the tauri-bundler release that the CLI's crate depends on (on crates.io: `=2.10.2` for the CLI 2.12.2) and compare `prepare_tools` in its `src/bundle/linux/appimage/linuxdeploy.rs` with the list: the file names (linuxdeploy's carries `LINUXDEPLOY_COMMIT_HASH`), the releases they come from, and any file added. Take each file from a dated release, never `continuous`, with its SHA-256 from GitHub (`scripts/run.sh gh api repos/<owner>/<repo>/releases/tags/<tag> --jq '.assets[] | [.name, .digest]'`) or from the downloaded file (`shasum -a 256`). Check that linuxdeploy-plugin-appimage still passes `LDAI_RUNTIME_FILE` on to appimagetool as `--runtime-file` (its `src/main.cpp`). Then set `TAURI_CLI` to the new version, and start a release dry run to see the AppImages build.
 
 **Tauri updates.** The isolation hook depends on how Tauri's frame serializes and sends a payload, and on the plugin's request fields. `test/isolation.test.ts` copies both from tauri 2.12.3, tauri-utils 2.10.1 and tauri-plugin-http 2.8.2, and fails once `Cargo.lock` holds other releases of them. Compare `scripts/process-ipc-message-fn.js` and `scripts/ipc.js` (tauri), `src/pattern/isolation.js` (tauri-utils), `src/ipc/protocol.rs` (tauri, how Rust reads a payload) and `ClientConfig` in `src/commands.rs` (tauri-plugin-http) between the releases. Adjust the hook and the test's copy to any change, then update the versions in the test.

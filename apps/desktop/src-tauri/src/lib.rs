@@ -10,25 +10,43 @@
 //! script from giving the HTTP plugin a proxy of its own or a forbidden header, except in a
 //! start-up gap that the app's README describes.
 //!
+//! Downloads and the Spotify login (stage 7.4): the web app's downloads go to the folder the user
+//! picks, `Music/FXM` by default, through the commands of [`downloads`], which write inside that
+//! folder only; [`spotify_login`] opens Spotify's login in a window of its own, keeps its cookie
+//! in the operating system's credential store and answers the web app with tokens only.
+//!
 //! Playback and OS integration (stage 7.3): the [`tray`] icon controls playback while the window
 //! is hidden, the close button keeps music playing in the background ([`window`]), the
 //! [`network`] watcher tells the web app when stream URLs need resolving again, and
 //! [`environment`] tells it which macOS it runs on.
+//!
+//! Updates (stage 7.5): release builds look for a newer version on GitHub Releases and offer it
+//! ([`updater`]), through tauri-plugin-updater, which only Rust uses. They also carry the
+//! third-party notices among their resources, which Settings → About shows ([`notices`]).
+//!
+//! The readable audio path (stage 7.6): the [`media`] scheme, `fxm-media:`, serves googlevideo
+//! streams to the main window's `<audio>` elements through Rust, with CORS headers for the app,
+//! so Web Audio can read YouTube audio for the equalizer.
 
 use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
+pub mod downloads;
 pub mod environment;
 mod evaluator;
 #[cfg(target_os = "macos")]
 mod fullscreen;
+pub mod media;
 pub mod network;
+pub mod notices;
 pub mod playback;
 // The live smoke test's report listener: always compiled, so lints and tests cover it, but only
 // started in the smoke build (`--features smoke`, apps/desktop/smoke).
 #[cfg_attr(not(feature = "smoke"), allow(dead_code))]
 mod smoke;
+pub mod spotify_login;
 pub mod tray;
+pub mod updater;
 pub mod user_hosts;
 pub mod window;
 
@@ -57,15 +75,31 @@ pub fn run() {
         // Requests are limited to the hosts in capabilities/default.json, and so are redirects
         // (`scopeRedirects` in tauri.conf.json).
         .plugin(tauri_plugin_http::init())
+        // Downloads on disk and their offline playback (stage 7.4, src/downloads.rs).
+        .plugin(downloads::init())
+        // The Spotify login window and its tokens (stage 7.4, src/spotify_login.rs).
+        .plugin(spotify_login::init())
         // Opens links with target="_blank" in the default browser.
         .plugin(tauri_plugin_opener::init())
         // The isolated evaluator in a hidden webview of its own (stage 1.11, src/evaluator.rs).
-        .plugin(evaluator::init());
+        .plugin(evaluator::init())
+        // Updates (src/updater.rs). Only Rust calls it: the web app's capability grants none of
+        // its commands.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // googlevideo streams for the main window's <audio>, readable by Web Audio (src/media.rs).
+        .register_asynchronous_uri_scheme_protocol(
+            media::SCHEME,
+            media::handler(media::MediaProxy::new(media::MediaPolicy::default())),
+        );
     // macOS: Tauri's default app menu, with Window > FXM (⌘0) to bring a hidden window back.
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(window::app_menu)
         .on_menu_event(|app, event| window::on_menu_event(app, event.id().as_ref()));
+    // macOS: the smoke build runs unattended, often while someone works at the Mac, so it never
+    // takes the focus from the app in front, and (in setup) shows no Dock icon or menu bar.
+    #[cfg(all(target_os = "macos", feature = "smoke"))]
+    let builder = builder.activate_ignoring_other_apps(false);
     let app = builder
         .setup(|app| {
             let file = app.path().app_config_dir()?.join(user_hosts::FILE_NAME);
@@ -79,9 +113,15 @@ pub fn run() {
                 eprintln!("FXM runs without a tray icon: {error}");
             }
             network::watch(app.handle().clone());
+            // Release builds with FXM's updater key only; never the smoke build, which runs
+            // unattended.
+            #[cfg(not(feature = "smoke"))]
+            updater::start(app.handle());
             // The live smoke test's build only (apps/desktop/smoke).
             #[cfg(feature = "smoke")]
             smoke::listen(app.handle());
+            #[cfg(all(target_os = "macos", feature = "smoke"))]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             Ok(())
         })
         .on_window_event(window::on_window_event)
@@ -93,6 +133,7 @@ pub fn run() {
             user_hosts::user_host_fetch,
             playback::set_now_playing,
             environment::desktop_environment,
+            notices::third_party_notices,
         ])
         .build(context())
         .expect("error while building the FXM desktop app");
@@ -144,6 +185,44 @@ mod tests {
             main.background_throttling,
             Some(BackgroundThrottlingPolicy::Disabled)
         ));
+    }
+
+    #[test]
+    fn the_app_has_the_version_of_its_package() {
+        // tauri.conf.json reads it from ../package.json, which `make release-pr` sets with every
+        // other package's: the updater compares it with the latest release's.
+        let context = context();
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../../package.json")).expect("package.json");
+        assert_eq!(
+            context.package_info().version.to_string(),
+            package["version"]
+                .as_str()
+                .expect("package.json has a version")
+        );
+    }
+
+    #[test]
+    fn updates_come_from_the_latest_release_and_must_name_their_version() {
+        let context = context();
+        let updater = &context.config().plugins.0["updater"];
+        assert_eq!(
+            updater["endpoints"],
+            serde_json::json!([
+                "https://github.com/Pratyay-ops/FXM/releases/latest/download/latest.json"
+            ])
+        );
+        // A signature must name the version latest.json announces, so an older release can't
+        // pass for a newer one.
+        assert_eq!(updater["requireSignedVersion"], true);
+        for setting in [
+            "dangerousInsecureTransportProtocol",
+            "dangerousAcceptInvalidCerts",
+            "dangerousAcceptInvalidHostnames",
+            "allowDowngrades",
+        ] {
+            assert!(updater.get(setting).is_none(), "{setting} must stay off");
+        }
     }
 
     #[test]

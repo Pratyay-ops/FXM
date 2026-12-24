@@ -22,7 +22,7 @@ This document explains how FXM is built and why. The build order is in [PLAN.md]
 |---|---|---|
 | **Web page** | Landing site: features, how it works, downloads | `https://fxmusic.pages.dev/` |
 | **Web app (PWA)** | The full player, installable from the browser as its own window. With FXM Connect it reaches YouTube, Spotify and Last.fm (the Full tier). Without the extension it uses the experimental Lite tier for YouTube Music where the browser allows it, plus free sources (§8) | `https://fxmusic.pages.dev/app/` |
-| **FXM Connect** | A tiny companion browser extension for Chrome, Edge, Brave and Firefox. It lets the web app reach music services from the user's own browser. All YouTube and Spotify protocol logic lives in the web app: FXM Connect has only fixed header rules and the Spotify server-time and login bridge | GitHub Releases (Chromium zip), Firefox Add-ons; Edge Add-ons if accepted |
+| **FXM Connect** | A tiny companion browser extension for Chrome, Edge, Brave and Firefox. It lets the web app reach music services from the user's own browser. Catalog and playback protocol logic lives in the web app; FXM Connect has fixed header rules, the Spotify server-time/login bridge, and an opt-in YouTube Music account-library reader in its background | GitHub Releases (Chromium zip), Firefox Add-ons; Edge Add-ons if accepted |
 | **Desktop app** | The web app packaged with Tauri for macOS, Windows and Linux. Full features, no extension needed. This is FXM's installable "applet", like Spotify's desktop app, at about 10 MB | GitHub Releases |
 | **Android app** | The web app packaged with Capacitor, plus native networking and a native Media3 player for background playback | GitHub Releases (APK) |
 | **Embeddable mini-player** | An `<iframe>` player for a track, album or playlist | `https://fxmusic.pages.dev/embed/…` |
@@ -248,6 +248,9 @@ packages/
   plugins/    Plugin system (8.3): manifests, checksums, installs and approved updates, the host
               that runs plugin code in workers of the isolated evaluator, and its declared-hosts
               fetch broker
+  i18n/       Translations (8.5): keyed ICU messages typed from their English text, locale
+              negotiation, Intl formatting, React hooks, pseudo-locales, catalog checks and the
+              string inventory (docs/I18N.md)
 tools/
   ffmpeg-wasm/  The LGPL ffmpeg core's recipe (built into .tools, shipped by make dist)
 docs/         Architecture, plan, workflow, development guide; research/ holds the decision memos
@@ -447,7 +450,7 @@ The UI adapts to what each platform can do:
 | Last.fm stations | — | — | ✅ | ✅ | ✅ |
 | Downloads | Free sources only | Free sources only | ✅ every track | ✅ every track, to disk | ✅ every track |
 | Background playback | ✅ tab or PWA window | ✅ | ✅ | ✅ tray, hidden window | ✅ foreground service |
-| Equalizer | Free sources | Free sources | ✅ (bytes readable through Connect; after a googlevideo redirect only from Connect 0.2.1) | Free sources and local files; YouTube later (7.6: MediaSource or a local stream) | ✅ ExoPlayer effects (a Media3 audio processor) |
+| Equalizer | Free sources | Free sources | ✅ (bytes readable through Connect; after a googlevideo redirect only from Connect 0.2.1) | ✅ Free sources, local files, and YouTube through Rust's `fxm-media:` scheme (7.6). Verified on macOS with AAC only (WebKit plays WebM/Opus past Web Audio, bug 276813); Windows and Linux still to check | ✅ ExoPlayer effects (a Media3 audio processor) |
 | Local music files | ✅ (folder access in Chromium, file picker elsewhere) | ✅ | ✅ | ✅ | ✅ MediaStore |
 
 ### Services, CORS and keys (measured 2026-10-25)
@@ -603,7 +606,7 @@ Settings → Spotify offers:
 | Web, no extension (Free only, Lite) | Impossible: `/api/token` and `/api/server-time` send no CORS headers for any origin | Impossible | — |
 | Web + FXM Connect | Connect's Spotify rules: the token endpoints get Spotify's Origin, and pathfinder and spclient echo any Origin | Connect's opt-in session bridge, using the browser's existing `open.spotify.com` login | Page memory |
 | Desktop | `plugin-http` with a browser User-Agent (Spotify accepts the Tauri origin) | A login window. A Rust command reads `sp_dc` from the OS keychain and returns only the token, so Spotify needs no `unsafe-headers` | Rust memory and the OS keychain |
-| Android | The OkHttp plugin with a browser User-Agent | A login WebView. The cookie is sent only on the token call, through the OkHttp plugin, whose cookie jar is separate from the WebView's | App-private storage |
+| Android | The OkHttp plugin with a browser User-Agent | A login WebView with a WebView profile of its own (6.5). The `sp_dc` cookie is read from that profile, kept sealed with an Android Keystore key, and sent only on the token call, through the OkHttp plugin, whose cookie jar is separate from the WebView's | Page memory; the cookie in app-private storage, never backed up |
 
 FXM never handles the password, and cookies never reach page JavaScript.
 
@@ -889,12 +892,14 @@ All imports respect the catalog mode, are paced by the request budget, save thei
 | Chrome Web Store | Bans facilitating unauthorized streaming or downloading | Don't submit by default; ship the unpacked zip | USD 5 once, if ever tried |
 | Safari and iOS | iOS: every channel to other people's devices (App Store, TestFlight, ad hoc, EU marketplaces with notarization) needs the developer program, and guideline 5.2.3 names YouTube; a free Apple ID's Xcode builds expire after 7 days (§1). macOS: Developer ID extensions outside the App Store since Safari 18.4 | Not supported | USD 99 a year |
 | macOS app | Free accounts can't notarize, and Gatekeeper rejects ad-hoc builds. Users go to System Settings > Privacy & Security > Open Anyway; the button lasts about an hour and needs the login password | Ad-hoc DMG plus an install guide | Free, or USD 99 a year to notarize |
-| Windows app | Unsigned installers get SmartScreen's "Run anyway", and Smart App Control blocks unsigned apps with no per-app override. Free signing through SignPath Foundation or OSSign, both discretionary. The Microsoft Store re-signs only MSIX, and Tauri emits MSI/NSIS. Azure Artifact Signing excludes individuals outside the US and Canada | Apply to SignPath and OSSign after the first release; otherwise unsigned, with docs | Free; a Certum open-source certificate (about €49–69) as a paid fallback |
-| Linux app | No OS signing. Opus needs GStreamer's base and good plugins; AAC needs gst-libav | AppImage, `.deb`, Flathub | Free |
+| Windows app | Unsigned installers get SmartScreen's "Run anyway", and Smart App Control blocks unsigned apps with no per-app override. Free signing through SignPath Foundation or OSSign, both discretionary; OSSign wants 6 months of activity and paused applications (2026-10-26). The Microsoft Store re-signs only MSIX, and Tauri emits MSI/NSIS. Azure Artifact Signing excludes individuals outside the US and Canada | Apply to SignPath and OSSign after the first release with Windows installers ([CODE-SIGNING.md](CODE-SIGNING.md)); the release workflow signs once the `windows-signing` environment holds a certificate, otherwise unsigned, with docs | Free; a Certum open-source certificate (about €49–69) as a paid fallback |
+| Linux app | No OS signing. Opus needs GStreamer's base and good plugins; AAC needs gst-libav | AppImage, `.deb`, Flathub. The `.deb` depends on the distribution's GStreamer plugins, gst-libav included; the AppImage bundles the LGPL ones only, so it plays no AAC | Free |
 | Homebrew | Official casks that fail Gatekeeper are disabled from 2026-09-01 | Only with notarization | — |
 | winget | Validation doesn't require signing | Yes | Free |
 | Android APK | Google Play and the App Store ban such apps. F-Droid lists NewPipe and Spotube with the NonFreeNet anti-feature, and forbids downloading executable code without explicit opt-in consent | GitHub Releases, F-Droid, IzzyOnDroid, Obtainium. F-Droid builds make plugins and the resolver module opt-in and turn off FXM's own update check | Free |
 | Android developer verification | From the 2027 global rollout (§3) | Unregistered for now; revisit before the rollout | USD 25 once, plus ID and proof of address; Limited Distribution is free for up to 20 devices |
+
+[packaging/README.md](../packaging/README.md) has the metadata for F-Droid, IzzyOnDroid, Obtainium, Flathub and winget, and the owner's steps for each (R.3). Checked 2026-10-26, three rules narrow the table above: Flathub forbids AI-generated manifests and may reject AI-written apps, IzzyOnDroid rejects "vibe-coded" apps, and F-Droid asks for three months of development before listing an app.
 
 GitHub Packages isn't needed, because FXM has no server images.
 
@@ -909,6 +914,7 @@ GitHub Packages isn't needed, because FXM has no server images.
 
 - the Android keystore;
 - the Tauri updater key;
+- the Windows code-signing certificate, once there is one, in an environment that only release runs on `main` can use, read only by the two jobs that sign, which run no code of the build ([CODE-SIGNING.md](CODE-SIGNING.md));
 - the AMO API keys;
 - the Cloudflare API token.
 

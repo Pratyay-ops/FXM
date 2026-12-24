@@ -5,17 +5,26 @@ import {
   type DesktopShell,
   type MediaAction,
   type NowPlaying,
+  type ShellInvoke,
 } from '@fxm/desktop/bridge'
 import type { DirectAudioEngineOptions } from '@fxm/player'
 import { testStream } from '@fxm/player/testing'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { INITIAL_CONNECTION, useConnection } from '../../features/connect/connection'
+import {
+  fileSavingAvailable,
+  saveDestination,
+  setDeviceSaver,
+} from '../../features/downloads/save/device'
 import { getPlayer, resetPlayback } from '../../features/now-playing/playback'
-import { setUpDesktopPlayback } from './desktop'
+import { bundledNotices, connectBundledNotices } from '../../features/settings/bundled-notices'
+import { connectDesktopNotices, setUpDesktopDeviceSaver, setUpDesktopPlayback } from './desktop'
 
 afterEach(() => {
   resetPlayback()
   useConnection.setState(INITIAL_CONNECTION, true)
+  connectBundledNotices(undefined)
+  setDeviceSaver(undefined)
 })
 
 /**
@@ -107,13 +116,23 @@ describe('setUpDesktopPlayback', () => {
 
     const isReadable = options[0]?.isReadable
     expect(isReadable).toBeDefined()
-    // Web Audio reads the user's files and the free sources, whose hosts send CORS headers…
+    // Web Audio reads the user's files, the free sources, and progressive googlevideo streams
+    // routed through stage 7.6's fxm-media: scheme (except WebM/Opus on macOS, guarded by
+    // DesktopAudioEngine).
     expect(isReadable?.(testStream('file', { url: 'blob:http://tauri.localhost/0f1e' }))).toBe(true)
     const archive = testStream('archive', { url: 'https://archive.org/download/item/01.flac' })
     expect(isReadable?.(archive)).toBe(true)
-    // …but not googlevideo, which the webview loads without CORS until stage 7.6.
-    const youtube = testStream('ytm', { url: 'https://rr1---sn-x.googlevideo.com/videoplayback' })
-    expect(isReadable?.(youtube)).toBe(false)
+    const youtube = testStream('ytm', {
+      url: 'https://rr1---sn-x.googlevideo.com/videoplayback?itag=140',
+      protocol: 'progressive',
+      container: 'mp4',
+    })
+    expect(isReadable?.(youtube)).toBe(true)
+    const youtubeHls = testStream('ytm', {
+      url: 'https://rr1---sn-x.googlevideo.com/videoplayback?itag=96',
+      protocol: 'hls',
+    })
+    expect(isReadable?.(youtubeHls)).toBe(false)
   })
 
   it('does nothing in a browser, without downloading the bridge', async () => {
@@ -121,5 +140,78 @@ describe('setUpDesktopPlayback', () => {
 
     expect(await setUpDesktopPlayback({ tauri: false, loadBridge })).toBeUndefined()
     expect(loadBridge).not.toHaveBeenCalled()
+  })
+})
+
+describe('setUpDesktopDeviceSaver', () => {
+  it('registers createDesktopDeviceSaver inside Tauri so file saving is available', async () => {
+    const choose = vi.fn(async () => ({
+      fileName: 'Artist - Song.mp3',
+      write: async () => {},
+      discard: async () => {},
+    }))
+    const createDesktopDeviceSaver = vi.fn(() => ({ choose }))
+    const loadBridge = vi.fn(async () => ({ createDesktopDeviceSaver }))
+
+    expect(fileSavingAvailable('desktop')).toBe(false)
+    expect(await setUpDesktopDeviceSaver({ tauri: true, loadBridge })).toBe(true)
+    expect(loadBridge).toHaveBeenCalledOnce()
+    expect(createDesktopDeviceSaver).toHaveBeenCalledOnce()
+    expect(saveDestination('desktop')).toBe('app')
+    expect(fileSavingAvailable('desktop')).toBe(true)
+  })
+
+  it('does nothing in a browser, without downloading the bridge', async () => {
+    const loadBridge = vi.fn()
+
+    expect(await setUpDesktopDeviceSaver({ tauri: false, loadBridge })).toBe(false)
+    expect(loadBridge).not.toHaveBeenCalled()
+    expect(fileSavingAvailable('desktop')).toBe(false)
+  })
+})
+
+describe('connectDesktopNotices', () => {
+  it('lets Settings → About read the notices the desktop app carries, once opened', async () => {
+    const readThirdPartyNotices = vi.fn(async () => 'FXM desktop app: third-party notices\n')
+    const loadBridge = vi.fn(async () => ({ readThirdPartyNotices }))
+
+    connectDesktopNotices({ tauri: true, loadBridge })
+    // Nothing is loaded or read before About asks.
+    expect(loadBridge).not.toHaveBeenCalled()
+
+    const read = bundledNotices()
+    expect(read).toBeDefined()
+    await expect(read?.()).resolves.toBe('FXM desktop app: third-party notices\n')
+    expect(readThirdPartyNotices).toHaveBeenCalledOnce()
+  })
+
+  it('passes on why a build has none', async () => {
+    const reason = 'This build of FXM carries no third-party notices file: release builds do.'
+    connectDesktopNotices({
+      tauri: true,
+      loadBridge: async () => ({ readThirdPartyNotices: () => Promise.reject(reason) }),
+    })
+    await expect(bundledNotices()?.()).rejects.toBe(reason)
+  })
+
+  it('connects nothing in a browser, which links the site’s notices instead', () => {
+    const loadBridge = vi.fn()
+    connectDesktopNotices({ tauri: false, loadBridge })
+    expect(bundledNotices()).toBeUndefined()
+    expect(loadBridge).not.toHaveBeenCalled()
+  })
+
+  it('reads them through the real bridge’s command', async () => {
+    // The bridge's reader, with Tauri's invoke faked: the command its Rust side registers.
+    const invoke = vi.fn(async () => 'notices')
+    connectDesktopNotices({
+      tauri: true,
+      loadBridge: async () => ({
+        readThirdPartyNotices: () =>
+          bridge.readThirdPartyNotices({ invoke: invoke as unknown as ShellInvoke }),
+      }),
+    })
+    await expect(bundledNotices()?.()).resolves.toBe('notices')
+    expect(invoke).toHaveBeenCalledWith(bridge.NOTICES_COMMAND)
   })
 })

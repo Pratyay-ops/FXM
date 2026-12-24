@@ -17,7 +17,8 @@ import {
 // the network is fake (fake-services.ts). Nothing reaches the internet. Download opens the
 // Download dialog, which asks for the format and where to save, then keeps the song in FXM and
 // saves its file; Chromium's save and folder pickers are stood in for (`installFakePickers`), so
-// no window opens.
+// no window opens. The late FXM Connect test is a critical flow (tagged @flow), so it also runs
+// against `make dist` (e2e/flows/).
 
 /** A download's transfer of a YouTube song: googlevideo's bytes from the start of the file. */
 function isTransfer(request: { url(): string; headers(): Record<string, string> }): boolean {
@@ -51,9 +52,9 @@ async function titleOf(button: ReturnType<Page['getByRole']>): Promise<string> {
   return ((await button.getAttribute('aria-label')) ?? '').replace('More options for ', '')
 }
 
-test('a YouTube download left unfinished continues when FXM Connect answers late', async ({
-  context,
-}) => {
+test('a YouTube download left unfinished continues when FXM Connect answers late', {
+  tag: '@flow',
+}, async ({ context }) => {
   test.setTimeout(60_000)
   const network = createFakeNetwork({ fixtures: FIXTURES, audio: wavTone(1.5) })
 

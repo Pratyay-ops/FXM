@@ -169,18 +169,25 @@ describe('itemFeatures', () => {
     expect(itemFeatures(fullWithoutBytes, 'ytm').download).toBe(false)
   })
 
-  it('offers the equalizer on YouTube and Spotify items only in a browser', () => {
+  it('offers the equalizer on YouTube and Spotify items in a browser and on desktop, not Android WebView', () => {
+    for (const source of ['ytm', 'yt', 'spotify'] as const) {
+      expect(itemFeatures(TIER_CAPABILITIES.full, source, 'web')).toEqual({
+        download: true,
+        equalizer: true,
+      })
+      expect(itemFeatures(TIER_CAPABILITIES.full, source, 'desktop')).toEqual({
+        download: true,
+        equalizer: true,
+      })
+      expect(itemFeatures(TIER_CAPABILITIES.full, source, 'android')).toEqual({
+        download: true,
+        equalizer: false,
+      })
+    }
     for (const platform of ['desktop', 'android'] as const) {
-      for (const source of ['ytm', 'yt', 'spotify'] as const) {
-        expect(itemFeatures(TIER_CAPABILITIES.full, source, platform)).toEqual({
-          download: true,
-          equalizer: false,
-        })
-      }
       expect(itemFeatures(TIER_CAPABILITIES.full, 'local', platform).equalizer).toBe(true)
       expect(itemFeatures(TIER_CAPABILITIES.full, 'archive', platform).equalizer).toBe(true)
     }
-    expect(itemFeatures(TIER_CAPABILITIES.full, 'ytm', 'web').equalizer).toBe(true)
   })
 })
 

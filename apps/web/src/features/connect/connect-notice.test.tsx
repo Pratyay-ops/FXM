@@ -18,7 +18,28 @@ import {
   USER_AGENTS,
 } from './testing'
 
+// Which apps the notices take as released: RELEASED's own flags, unless a test overrides one, as
+// the test of a release that carries the desktop app does (stage 7.5).
+const releaseOverrides = vi.hoisted((): { desktop?: boolean; android?: boolean } => ({}))
+vi.mock('./config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./config')>()
+  return {
+    ...actual,
+    RELEASED: {
+      ...actual.RELEASED,
+      get desktop() {
+        return releaseOverrides.desktop ?? actual.RELEASED.desktop
+      },
+      get android() {
+        return releaseOverrides.android ?? actual.RELEASED.android
+      },
+    },
+  }
+})
+
 afterEach(async () => {
+  delete releaseOverrides.desktop
+  delete releaseOverrides.android
   resetConnection()
   useNotices.setState({ dismissed: [] })
   await closeTestPages()
@@ -102,7 +123,7 @@ describe('the connection notice', { timeout: 30_000 }, () => {
     const free = within(await notice('This browser plays free music'))
     expect(
       free.getByText(
-        'Internet Archive works here. For YouTube Music and Spotify, add the free FXM Connect extension.',
+        'Internet Archive works here. For YouTube Music and Spotify, add the free FXM Connect extension, or use the desktop app.',
       ),
     ).toBeInTheDocument()
     expect(free.getByRole('link', { name: 'See your options' })).toHaveAttribute('href', '/connect')
@@ -111,7 +132,7 @@ describe('the connection notice', { timeout: 30_000 }, () => {
     const lite = within(await notice('Try YouTube Music here without an install (experimental)'))
     expect(
       lite.getByText(
-        "This browser passed Lite's check. For Spotify, add the free FXM Connect extension.",
+        "This browser passed Lite's check. For Spotify, add the free FXM Connect extension, or use the desktop app.",
       ),
     ).toBeInTheDocument()
   })
@@ -189,12 +210,16 @@ describe('what the notice says on each device', () => {
     noticeCopy(intro, state, detectDevice({ userAgent })).body
 
   it('offers the extension where the browser can add it', () => {
+    releaseOverrides.desktop = false
+    releaseOverrides.android = false
     expect(body(USER_AGENTS.firefoxLinux)).toBe(
       'Internet Archive works here. For YouTube Music and Spotify, add the free FXM Connect extension.',
     )
   })
 
   it('names Jamendo only in a build that offers it', () => {
+    releaseOverrides.desktop = false
+    releaseOverrides.android = false
     vi.stubEnv('VITE_FXM_JAMENDO_CLIENT_ID', 'public-id')
     try {
       expect(body(USER_AGENTS.firefoxLinux)).toBe(
@@ -206,6 +231,8 @@ describe('what the notice says on each device', () => {
   })
 
   it('sends Safari on a Mac to another browser on the same Mac', () => {
+    releaseOverrides.desktop = false
+    releaseOverrides.android = false
     expect(body(USER_AGENTS.safariMac)).toBe(
       "Internet Archive works here. YouTube Music and Spotify need FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there.",
     )
@@ -221,9 +248,28 @@ describe('what the notice says on each device', () => {
   })
 
   it('says the Android app is coming soon on Android, without offering it', () => {
+    releaseOverrides.desktop = false
+    releaseOverrides.android = false
     expect(body(USER_AGENTS.androidChrome)).toBe(
       "Internet Archive works here. YouTube Music and Spotify need FXM Connect, which browsers on Android can't add. The Android app is coming soon.",
     )
+  })
+
+  it('offers the desktop app next to the extension on computers, once it is out', () => {
+    releaseOverrides.desktop = true
+    releaseOverrides.android = false
+    expect(body(USER_AGENTS.firefoxLinux)).toBe(
+      'Internet Archive works here. For YouTube Music and Spotify, add the free FXM Connect extension, or use the desktop app.',
+    )
+    expect(body(USER_AGENTS.chromeWindows, lite)).toBe(
+      "This browser passed Lite's check. For Spotify, add the free FXM Connect extension, or use the desktop app.",
+    )
+    expect(body(USER_AGENTS.safariMac)).toBe(
+      "Internet Archive works here. YouTube Music and Spotify need FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there, or use the desktop app.",
+    )
+    // Never on a phone.
+    expect(body(USER_AGENTS.iphone)).not.toMatch(/desktop app/)
+    expect(body(USER_AGENTS.androidChrome)).not.toMatch(/desktop app/)
   })
 
   it('marks the Lite introduction experimental, and the warnings as warnings', () => {

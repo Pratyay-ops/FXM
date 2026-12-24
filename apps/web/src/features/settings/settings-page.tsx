@@ -1,11 +1,13 @@
 import { APP_NAME, APP_TAGLINE, APP_VERSION } from '@fxm/core'
 import { ExternalLink } from 'lucide-react'
 import { useId } from 'react'
+import { Link } from 'react-router'
 import { buttonClasses } from '../../components/ui/button'
 import { LogoMark } from '../../components/ui/logo'
 import { PageTitle } from '../../components/ui/page'
 import { SegmentedControl } from '../../components/ui/segmented-control'
-import { noticesUrl } from '../../lib/notices'
+import { noticesUrl, PUBLIC_NOTICES_URL } from '../../lib/notices'
+import { AppUpdateSetting } from '../app-update/app-update-setting'
 import { AudioEffectsSection, SOUND_SETTINGS_ID } from '../audio-effects/effects-section'
 import { AutoplaySetting } from '../autoplay/autoplay-setting'
 import { DiagnosticsSection } from '../connect/diagnostics'
@@ -21,9 +23,14 @@ import { SpotifySwitchControl, SpotifySwitchHelp } from '../search/spotify-setti
 import { SponsorBlockCredit, SponsorBlockSetting } from '../sponsorblock/sponsorblock-setting'
 import { SpotifyAccountSettings } from '../spotify-account/spotify-account-settings'
 import { SyncSettings } from '../sync/sync-settings'
+import { YouTubeMusicAccountSettings } from '../youtube-music-account/youtube-music-account-settings'
+import { YouTubeUpdatesSetting } from '../youtube-updates/youtube-updates-setting'
+import { bundledNotices } from './bundled-notices'
 import { CatalogModeControl } from './catalog-mode-control'
 import { DownloadsSection } from './downloads-section'
 import { AutoMatchSetting } from './matching-setting'
+import { NOTICES_ROUTE, showsBundledNotices } from './notices'
+import { BundledNoticesButton } from './notices-dialog'
 import { CATALOG_MODE_DESCRIPTIONS, THEME_OPTIONS } from './options'
 import { QualitySection } from './quality-section'
 import { SettingRow, SettingsSection } from './settings-layout'
@@ -33,6 +40,13 @@ export const REPOSITORY_URL = 'https://github.com/Pratyay-ops/FXM'
 
 /** FXM's site, where its privacy page and disclaimer are. */
 export const SITE_URL = 'https://fxmusic.pages.dev'
+
+/**
+ * The website's third-party notices, of the code make dist deploys. The apps show the notices
+ * they carry instead: the Android app's APK on a page of its own (notices.ts), the desktop app's
+ * installers in a dialog (`bundledNotices()`, notices-dialog.tsx).
+ */
+export const SITE_NOTICES_URL = PUBLIC_NOTICES_URL
 
 /**
  * The legal pages Settings → About links to. The third-party notices are this build's own
@@ -60,10 +74,15 @@ export function SettingsPage() {
   const modeLabelId = useId()
   const modeHelpId = useId()
   const themeLabelId = useId()
+  const themeHelpId = useId()
   const spotifyLabelId = useId()
   const spotifyHelpId = useId()
   const installLabelId = useId()
   const installHelpId = useId()
+  // The Android app shows the notices its APK carries on a page of its own (stage 6.6).
+  const apkNotices = showsBundledNotices()
+  // Connected before the first render, in the desktop app only (stage 7.5).
+  const desktopNotices = bundledNotices()
 
   return (
     <div className="max-w-3xl space-y-8 pt-2 md:pt-4">
@@ -107,9 +126,13 @@ export function SettingsPage() {
             className="w-full md:w-auto"
           />
         </SettingRow>
+        {/* F-Droid builds only: the opt-in for YouTube fixes from FXM's website (stage R.3). */}
+        <YouTubeUpdatesSetting />
       </SettingsSection>
 
       <SpotifyAccountSettings />
+
+      <YouTubeMusicAccountSettings />
 
       <PluginsSettings />
 
@@ -122,7 +145,7 @@ export function SettingsPage() {
           label="Theme"
           labelId={themeLabelId}
           help={
-            <p className="text-sm text-text-muted">
+            <p id={themeHelpId} className="text-sm text-text-muted">
               System follows your device's light or dark setting.
             </p>
           }
@@ -130,6 +153,7 @@ export function SettingsPage() {
           <SegmentedControl
             label="Theme"
             labelledBy={themeLabelId}
+            describedBy={themeHelpId}
             value={theme}
             options={THEME_OPTIONS}
             onChange={setTheme}
@@ -185,15 +209,27 @@ export function SettingsPage() {
             <span className="sr-only">(opens in a new tab)</span>
           </a>
         </div>
+        {/* The Android app only: its check for new versions (stage 6.6). */}
+        <AppUpdateSetting />
         <div className="space-y-2 p-4 text-sm text-text-muted sm:p-5">
           <p>{NON_AFFILIATION}</p>
           {/* Links on their own: a full touch target each on phones and tablets. */}
           <ul aria-label="Legal" className="flex flex-wrap gap-x-6">
             {legalLinks().map((link) => (
               <li key={link.href}>
-                <ExternalTextLink href={link.href} className={standaloneLinkClasses}>
-                  {link.label}
-                </ExternalTextLink>
+                {link.label === 'Third-party notices' && desktopNotices !== undefined ? (
+                  // The notices the desktop app's installers carry, in a dialog (stage 7.5).
+                  <BundledNoticesButton read={desktopNotices} siteHref={SITE_NOTICES_URL} />
+                ) : link.label === 'Third-party notices' && apkNotices ? (
+                  // The notices of what the APK bundles, shown in the app (stage 6.6).
+                  <Link to={NOTICES_ROUTE} className={standaloneLinkClasses}>
+                    {link.label}
+                  </Link>
+                ) : (
+                  <ExternalTextLink href={link.href} className={standaloneLinkClasses}>
+                    {link.label}
+                  </ExternalTextLink>
+                )}
               </li>
             ))}
           </ul>

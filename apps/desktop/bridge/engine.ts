@@ -21,7 +21,14 @@
  */
 
 import type { StreamOption } from '@fxm/core'
-import { DirectAudioEngine, type DirectAudioEngineOptions, type PlaySupport } from '@fxm/player'
+import {
+  DirectAudioEngine,
+  type DirectAudioEngineOptions,
+  isLocalMediaUrl,
+  isReadableMediaUrl,
+  type PlaySupport,
+} from '@fxm/player'
+import { isStreamUrl, readableStreamUrl } from './media'
 import type { DesktopEnvironment } from './shell'
 
 /** The first macOS version whose WebKit plays Opus in WebM: 15.4. */
@@ -75,9 +82,24 @@ export class DesktopAudioEngine extends DirectAudioEngine {
   readonly #environment: () => DesktopEnvironment | undefined
 
   constructor(options: DesktopAudioEngineOptions = {}) {
-    const { environment, ...engine } = options
-    super(engine)
-    this.#environment = environment ?? (() => undefined)
+    const { environment, isReadable, resolveMediaUrl, ...engine } = options
+    const env = environment ?? (() => undefined)
+    const baseReadable =
+      isReadable ??
+      ((stream: StreamOption) =>
+        isLocalMediaUrl(stream.url) ||
+        isReadableMediaUrl(stream.url) ||
+        (stream.protocol === 'progressive' && isStreamUrl(stream.url)))
+    super({
+      ...engine,
+      isReadable: (stream) => {
+        // On macOS, WebKit plays WebM (Opus) past Web Audio (WebKit bug 276813); AAC reaches it.
+        if (env()?.os === 'macos' && stream.container === 'webm') return false
+        return baseReadable(stream)
+      },
+      resolveMediaUrl: resolveMediaUrl ?? ((stream) => readableStreamUrl(stream)),
+    })
+    this.#environment = env
   }
 
   override canPlay(stream: StreamOption): PlaySupport {

@@ -88,10 +88,25 @@ describe('the tiers', () => {
     expect(free?.short).toBe('free music from Internet Archive and Jamendo')
   })
 
-  it('marks the apps of Full as coming soon until they are out', () => {
-    expect(TIER_INFO.full.how).toBe(
-      'FXM Connect, the desktop app (coming soon) or the Android app (coming soon).',
-    )
+  it('names FXM Connect, the desktop app and the Android app for Full now that both are out', () => {
+    expect(TIER_INFO.full.how).toBe('FXM Connect, the desktop app or the Android app.')
+  })
+
+  it('marks unreleased apps as coming soon when their flags are off', async () => {
+    vi.resetModules()
+    vi.doMock('./config', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./config')>()
+      return { ...actual, RELEASED: { ...actual.RELEASED, desktop: false, android: false } }
+    })
+    try {
+      const { TIER_INFO: info } = await import('./tiers')
+      expect(info.full.how).toBe(
+        'FXM Connect, the desktop app (coming soon) or the Android app (coming soon).',
+      )
+    } finally {
+      vi.doUnmock('./config')
+      vi.resetModules()
+    }
   })
 
   it('keeps downloads and the Spotify account to Full, both released', () => {

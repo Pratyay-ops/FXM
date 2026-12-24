@@ -76,7 +76,8 @@ describe('store description', () => {
   it('limits the cookie claim to the rules, since the opt-in bridge does use the login', () => {
     expect(description).toContain(
       'these rules never make the web app act as your logged-in account. Only the optional ' +
-        'Spotify login bridge below does that, and only after you turn it on.',
+        'Spotify login and YouTube Music library bridges below do that, and only after you ' +
+        'separately turn them on.',
     )
     expect(description).not.toContain('so the web app never acts as your logged-in account')
   })
@@ -144,13 +145,18 @@ describe('store description', () => {
     expect(loginHelp()).not.toMatch(/changes nothing|later version/)
   })
 
-  it("says that the bridge's token is the only personal data FXM Connect handles", () => {
+  it('describes both opt-in account bridges without claiming cookie values reach the web app', () => {
     expect(description).toContain(
       'Nothing goes to FXM: no analytics, no telemetry and no FXM servers.',
     )
     expect(description).toContain(
-      'The only personal data FXM Connect handles is your Spotify token, and only with the login ' +
-        'bridge on',
+      'With Spotify login enabled, FXM Connect passes the Spotify token to the FXM page in the ' +
+        'same browser.',
+    )
+    expect(description).toContain('reads the normal-profile music.youtube.com cookie jar')
+    expect(description).toContain('Cookies are sent to YouTube as those requests require')
+    expect(description).toContain(
+      'never returned to the FXM page, persisted, logged or sent to an FXM server.',
     )
     expect(description).not.toMatch(/no data collection/i)
   })
@@ -183,7 +189,7 @@ describe('trademark rules (docs/LEGAL.md)', () => {
   it('names services only by their real names: no "Spot…" or "YT" lookalikes', () => {
     for (const raw of allText) {
       // Host names such as open.spotify.com are addresses, not names.
-      const text = raw.replace(/\S*[\w-]+\.[\w-]+\.[a-z]+\S*/gi, '')
+      const text = raw.replace(/`[^`]+`|\S*[\w-]+\.[\w-]+\.[a-z]+\S*/gi, '')
       for (const word of text.match(/\bspot\w*/gi) ?? []) expect(word).toBe('Spotify')
       for (const word of text.match(/\byou ?tube/gi) ?? []) expect(word).toBe('YouTube')
       expect(text).not.toMatch(/\bYT\b/)
@@ -310,7 +316,11 @@ describe('Edge listing', () => {
     for (const browser of ['chromium', 'firefox'] as const) {
       const manifest = buildManifest({ browser, version: '1.0.0', dev: false })
       expect(Object.keys(PERMISSION_JUSTIFICATIONS).sort()).toEqual(
-        [...manifest.permissions, ...manifest.host_permissions].sort(),
+        [
+          ...manifest.permissions,
+          ...(manifest.optional_permissions ?? []),
+          ...manifest.host_permissions,
+        ].sort(),
       )
     }
     expect(edgeListing('1.2.3')).not.toContain('(missing)')

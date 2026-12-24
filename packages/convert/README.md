@@ -101,7 +101,7 @@ if (folder) await folder.target({ fileName, mimeType }).write(blob) // as each f
 
 The browser's `chooseFolder` is the folder picker (`showDirectoryPicker`, asking for write access, starting in Music and remembered by its `id`) where the browser has one, else `null`. A folder's target creates its file only when it is written, under the first free name ("Artist - Title.flac", then "Artist - Title (2).flac"), so a file that is there is never replaced (`numberedFileName`), and removes the file again if writing fails.
 
-The desktop app (stage 7.4) and the Android app (6.4) implement `DeviceSaver` themselves (a native save dialog, the device's music library, and a folder with `chooseFolder` if they have one) and hand it to the web app with `setDeviceSaver` (apps/web/src/features/downloads/save). Until they do, the web app saves no files there. Their `choose` may reject: the app then says the file couldn't be written there and converts nothing.
+The desktop app (stage 7.4) registers `createDesktopDeviceSaver()` with `setDeviceSaver` (apps/web/src/features/downloads/save), saving copies into its downloads folder with no dialog. The Android app is to hand the web app a `DeviceSaver` of its own (saving into the device's music library, and a folder with `chooseFolder` if it has one); until it does, the web app saves no files there, and its "Save to Music folder" (stage 6.4) copies a download as it is. Their `choose` may reject: the app then says the file couldn't be written there and converts nothing.
 
 ## Testing
 

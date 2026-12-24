@@ -252,7 +252,7 @@ describe('Download settings', () => {
   it('say in Lite that downloads cover the free sources, and where YouTube songs download', () => {
     const { select } = renderSection(LITE)
     expect(select('Download format')).toHaveAccessibleDescription(
-      `Saves each file as its source has it, with no conversion and no quality loss: FLAC, MP3 or Ogg Vorbis from Internet Archive. YouTube songs can be downloaded with FXM Connect. ${DOWNLOAD_NOTE}`,
+      `Saves each file as its source has it, with no conversion and no quality loss: FLAC, MP3 or Ogg Vorbis from Internet Archive. YouTube songs can be downloaded with FXM Connect, the desktop app or the Android app. ${DOWNLOAD_NOTE}`,
     )
   })
 })

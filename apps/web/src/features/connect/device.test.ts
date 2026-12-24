@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   canAddConnect,
   detectDevice,
@@ -88,8 +88,25 @@ describe('recommendedGuide', () => {
     expect(recommendedGuide(at(UA.safariMac))).toBe('apple')
   })
 
-  it("suggests the Chromium guide to a browser it doesn't know, until the desktop app is out", () => {
-    expect(recommendedGuide({ browser: 'other', os: 'linux' })).toBe('chromium')
+  it("suggests the desktop app to a computer browser it doesn't know now that it is out", () => {
+    expect(recommendedGuide({ browser: 'other', os: 'linux' })).toBe('desktop')
+    // The browsers it knows keep their own guide.
+    expect(recommendedGuide(at(UA.firefoxLinux))).toBe('firefox')
+  })
+
+  it("suggests the Chromium guide to a browser it doesn't know when the desktop app isn't out", async () => {
+    vi.resetModules()
+    vi.doMock('./config', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./config')>()
+      return { ...actual, RELEASED: { ...actual.RELEASED, desktop: false } }
+    })
+    try {
+      const { recommendedGuide: guide } = await import('./device')
+      expect(guide({ browser: 'other', os: 'linux' })).toBe('chromium')
+    } finally {
+      vi.doUnmock('./config')
+      vi.resetModules()
+    }
   })
 })
 

@@ -28,7 +28,7 @@ import type { OrderUndo } from '../../db/types'
 import { cn } from '../../lib/cn'
 import { removeDownloads, requestDownload } from '../downloads/actions'
 import { useCanDownload } from '../downloads/hooks'
-import { useDownloadMenuItem, useSaveMenuItem } from '../downloads/menu'
+import { useDownloadMenuItem, useSaveMenuItem, useSaveToMusicMenuItem } from '../downloads/menu'
 import { useNowPlayingStatus } from '../now-playing/current-track'
 import { getPlayer } from '../now-playing/playback'
 import { CoverArt } from './cover-art'
@@ -324,6 +324,7 @@ export function TrackList({ listId, rows, undo, kind, name, empty }: TrackListPr
   const plural = 'songs'
   const downloadMenuItem = useDownloadMenuItem()
   const saveMenuItem = useSaveMenuItem()
+  const saveToMusicMenuItem = useSaveToMusicMenuItem()
   const canDownload = useCanDownload()
 
   const titleOf = useCallback(
@@ -477,6 +478,8 @@ export function TrackList({ listId, rows, undo, kind, name, empty }: TrackListPr
     const save = row && saveMenuItem(row)
     if (save) items.push(save)
     if (download) items.push(download)
+    const saveToMusic = row && saveToMusicMenuItem(row)
+    if (saveToMusic) items.push(saveToMusic)
     if (kind !== 'downloads') {
       items.push({
         id: 'remove',

@@ -11,7 +11,14 @@ describe('the @fxm/player entry point', () => {
     ['formats', ['mimeTypeOf', 'formatTime']],
     [
       'audio effects',
-      ['EffectsGraph', 'isMediaReadable', 'isLocalMediaUrl', 'setParam', 'checkMediaRead'],
+      [
+        'EffectsGraph',
+        'isMediaReadable',
+        'isReadableMediaUrl',
+        'isLocalMediaUrl',
+        'setParam',
+        'checkMediaRead',
+      ],
     ],
   ])('exports the %s', (_group, names) => {
     for (const name of names) expect(player).toHaveProperty(name)

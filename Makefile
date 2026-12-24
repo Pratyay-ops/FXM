@@ -75,6 +75,16 @@ extension: ## Build the FXM Connect extension and its zips (FXM_EXTENSION_DEV=1:
 dist: ## Compose what Cloudflare Pages serves (site, app, headers, notices) into dist/pages
 	@$(RUN) pnpm --silent --filter @fxm/deploy dist
 
+# The app as it ships: make dist served like Cloudflare Pages, in Playwright's Chromium (installed
+# into .tools/playwright on first use), headless, muted and offline but for this machine
+# (apps/web/e2e/README.md). CI runs both in the E2E workflow; make check doesn't.
+.PHONY: e2e budgets
+e2e: dist ## End-to-end tests of the critical flows against make dist (Chromium, offline)
+	@$(RUN) pnpm --filter @fxm/web e2e:flows
+
+budgets: dist ## Performance budgets of make dist's app: chunk sizes, transfer, LCP, CLS, INP
+	@$(RUN) pnpm --filter @fxm/web budgets
+
 ci-setup: ## CI only: setup with a frozen lockfile
 	@scripts/setup.sh --frozen-lockfile
 
@@ -110,13 +120,23 @@ ffmpeg-wasm-test: ## Test the built ffmpeg core end to end, in every format, on 
 
 # --- Android app (docs/DEVELOPMENT.md, "Android app") ---------------------------
 
-.PHONY: android-setup apk android-test android-clean
+.PHONY: android-setup apk apk-release apk-sign-test android-test android-clean
 
 android-setup: ## Install the JDK and Android SDK into .tools (accepts the SDK licenses)
 	@scripts/android-setup.sh
 
 apk: ## Build the Android debug APK (run make android-setup once first)
 	@apps/mobile/scripts/build-apk.sh
+
+# A dry run: signed with a key made for the run. FXM's key never leaves the release workflow, and
+# the build refuses to run while a signing variable is set (apps/mobile/RELEASING.md).
+apk-release: ## Build the release APKs, signed with a throwaway key, into dist/android/release
+	@rm -rf dist/android
+	@apps/mobile/scripts/release-apk.sh build dist/android/unsigned
+	@apps/mobile/scripts/release-apk.sh dry-run dist/android/unsigned dist/android/release
+
+apk-sign-test: ## Test the release signing and the keystore script offline, with a throwaway key
+	@apps/mobile/scripts/test-release.sh
 
 android-test: ## Run the Android app's native unit tests (offline, no device needed)
 	@apps/mobile/scripts/test-native.sh

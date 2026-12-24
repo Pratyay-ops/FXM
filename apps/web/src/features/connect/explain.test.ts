@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RELEASED } from './config'
 import { detectDevice } from './device'
 import {
@@ -82,11 +82,12 @@ describe('explainConnection', () => {
     expect(describeLite('failed', macSafari)).toBe(
       "Lite's check didn't pass in this browser, so YouTube Music needs FXM Connect, which Safari can't add.",
     )
-    for (const phone of [iphone, android]) {
-      expect(describeLite('failed', phone)).toBe(
-        "Lite's check didn't pass in this browser, so YouTube Music isn't available in this browser.",
-      )
-    }
+    expect(describeLite('failed', iphone)).toBe(
+      "Lite's check didn't pass in this browser, so YouTube Music isn't available in this browser.",
+    )
+    expect(describeLite('failed', android)).toBe(
+      "Lite's check didn't pass in this browser, so YouTube Music needs the Android app here.",
+    )
   })
 
   it('says an outdated FXM Connect goes unused, and which version FXM needs', () => {
@@ -153,38 +154,38 @@ describe('the short descriptions', () => {
 })
 
 describe('how a device gets more', () => {
-  it('offers the extension in Chromium browsers and Firefox on a computer', () => {
+  it('offers the extension and desktop app on computers', () => {
     for (const computer of [chrome, firefox]) {
       expect(howToGetMore(computer, 'youtube-and-spotify')).toBe(
-        'For YouTube Music and Spotify, add the free FXM Connect extension.',
+        'For YouTube Music and Spotify, add the free FXM Connect extension, or use the desktop app.',
       )
       expect(howToGetMore(computer, 'spotify')).toBe(
-        'For Spotify, add the free FXM Connect extension.',
+        'For Spotify, add the free FXM Connect extension, or use the desktop app.',
       )
     }
     expect(howToGetMore({ browser: 'other', os: 'linux' }, 'spotify')).toBe(
-      'For Spotify, add the free FXM Connect extension to Chrome, Edge, Brave or Firefox.',
+      'For Spotify, add the free FXM Connect extension to Chrome, Edge, Brave or Firefox, or use the desktop app.',
     )
   })
 
   it('sends Safari on a Mac to another browser, and offers nothing on iPhone and iPad', () => {
     expect(howToGetMore(macSafari, 'spotify')).toBe(
-      "Spotify needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there.",
+      "Spotify needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there, or use the desktop app.",
     )
     expect(howToGetMore(iphone, 'youtube-and-spotify')).toBe(
       "YouTube Music and Spotify need FXM Connect, which isn't available on iPhone and iPad.",
     )
   })
 
-  it("never offers an app that isn't released", () => {
+  it('offers the released desktop and Android apps on their devices', () => {
     expect(howToGetMore(android, 'youtube-and-spotify')).toBe(
-      "YouTube Music and Spotify need FXM Connect, which browsers on Android can't add. The Android app is coming soon.",
+      'For YouTube Music and Spotify, use the Android app, which has everything built in.',
     )
     for (const somewhere of [chrome, firefox, macSafari, iphone]) {
-      expect(howToGetMore(somewhere, 'spotify')).not.toMatch(/app/)
+      expect(howToGetMore(somewhere, 'spotify')).not.toMatch(/Android app/)
     }
     expect(appsSentence()).toBe(
-      'The desktop and Android apps, which need no extension, are coming soon.',
+      'The desktop and Android apps need no extension: they have everything built in.',
     )
   })
 
@@ -192,21 +193,21 @@ describe('how a device gets more', () => {
     expect(canGetMoreHere(chrome)).toBe(true)
     expect(canGetMoreHere(macSafari)).toBe(true)
     expect(canGetMoreHere(iphone)).toBe(false)
-    expect(canGetMoreHere(android)).toBe(false)
+    expect(canGetMoreHere(android)).toBe(true)
   })
 
   it('says the same about YouTube Music alone, and its downloads', () => {
     expect(howToGetMore(chrome, 'youtube')).toBe(
-      'For YouTube Music, add the free FXM Connect extension.',
+      'For YouTube Music, add the free FXM Connect extension, or use the desktop app.',
     )
     expect(howToGetMore(iphone, 'youtube')).toBe(
       "YouTube Music needs FXM Connect, which isn't available on iPhone and iPad.",
     )
     expect(howToGetMore(chrome, 'youtube-downloads')).toBe(
-      'For downloads of YouTube Music songs, add the free FXM Connect extension.',
+      'For downloads of YouTube Music songs, add the free FXM Connect extension, or use the desktop app.',
     )
     expect(howToGetMore(android, 'youtube-downloads')).toBe(
-      "Downloads of YouTube Music songs need FXM Connect, which browsers on Android can't add. The Android app is coming soon.",
+      'For downloads of YouTube Music songs, use the Android app, which has everything built in.',
     )
   })
 
@@ -214,7 +215,7 @@ describe('how a device gets more', () => {
     expect(getMoreLabel(chrome)).toBe('Get FXM Connect')
     expect(getMoreLabel(macSafari)).toBe('Get FXM Connect')
     expect(getMoreLabel(iphone)).toBe('See your options')
-    expect(getMoreLabel(android)).toBe('See your options')
+    expect(getMoreLabel(android)).toBe('Get the Android app')
   })
 
   it('says how this device reaches a service', () => {
@@ -225,21 +226,93 @@ describe('how a device gets more', () => {
       "YouTube Music needs FXM Connect, which isn't available on iPhone and iPad.",
     )
     expect(reachSentence('Spotify', macSafari)).toBe(
-      "Spotify needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there.",
+      "Spotify needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there, or use the desktop app.",
     )
     expect(reachSentence('YouTube Music', android)).toBe(
-      "YouTube Music needs FXM Connect, which browsers on Android can't add. The Android app is coming soon.",
+      'For YouTube Music, use the Android app, which has everything built in.',
     )
   })
 })
 
 describe('the sentences that name the apps', () => {
-  it('offer only FXM Connect while the desktop and Android apps are not out', () => {
-    expect(RELEASED.desktop || RELEASED.android).toBe(false)
-    expect(connectOrApps()).toBe('FXM Connect')
-    expect(connectExtensionOrApps()).toBe('the free FXM Connect browser extension')
+  it('offer FXM Connect and both released apps', () => {
+    expect(RELEASED.desktop && RELEASED.android).toBe(true)
+    expect(connectOrApps()).toBe('FXM Connect, the desktop app or the Android app')
+    expect(connectExtensionOrApps()).toBe(
+      'the free FXM Connect browser extension or the desktop and Android apps',
+    )
     expect(appsReachSentence('YouTube Music')).toBe(
-      'FXM reaches YouTube Music through the free FXM Connect browser extension. The desktop and Android apps are coming soon.',
+      'FXM reaches YouTube Music through the free FXM Connect browser extension, or through the desktop and Android apps.',
+    )
+  })
+})
+
+describe('once the desktop app is out', () => {
+  // The words of a release that carries the desktop app (stage 7.5), over a release map with it
+  // on and the Android app still to come. RELEASED keeps it off until a release carries it.
+  async function explainWithDesktop() {
+    vi.resetModules()
+    vi.doMock('./config', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./config')>()
+      return { ...actual, RELEASED: { ...actual.RELEASED, desktop: true, android: false } }
+    })
+    return import('./explain')
+  }
+
+  afterEach(() => {
+    vi.doUnmock('./config')
+    vi.resetModules()
+  })
+
+  it('offers it next to FXM Connect on computers', async () => {
+    const { howToGetMore, reachSentence } = await explainWithDesktop()
+    for (const computer of [chrome, firefox]) {
+      expect(howToGetMore(computer, 'youtube-and-spotify')).toBe(
+        'For YouTube Music and Spotify, add the free FXM Connect extension, or use the desktop app.',
+      )
+      expect(howToGetMore(computer, 'spotify')).toBe(
+        'For Spotify, add the free FXM Connect extension, or use the desktop app.',
+      )
+    }
+    expect(howToGetMore({ browser: 'other', os: 'linux' }, 'spotify')).toBe(
+      'For Spotify, add the free FXM Connect extension to Chrome, Edge, Brave or Firefox, or use the desktop app.',
+    )
+    expect(howToGetMore(macSafari, 'spotify')).toBe(
+      "Spotify needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there, or use the desktop app.",
+    )
+    expect(howToGetMore(chrome, 'youtube')).toBe(
+      'For YouTube Music, add the free FXM Connect extension, or use the desktop app.',
+    )
+    expect(howToGetMore(chrome, 'youtube-downloads')).toBe(
+      'For downloads of YouTube Music songs, add the free FXM Connect extension, or use the desktop app.',
+    )
+    expect(reachSentence('Spotify', macSafari)).toBe(
+      "Spotify needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there, or use the desktop app.",
+    )
+  })
+
+  it('offers it on computers only, and the Android app only once that is out too', async () => {
+    const { appsSentence, howToGetMore } = await explainWithDesktop()
+    for (const somewhere of [chrome, firefox, macSafari, iphone]) {
+      expect(howToGetMore(somewhere, 'spotify')).not.toMatch(/Android app/)
+    }
+    expect(howToGetMore(iphone, 'spotify')).not.toMatch(/desktop app/)
+    expect(howToGetMore(android, 'youtube-and-spotify')).toBe(
+      "YouTube Music and Spotify need FXM Connect, which browsers on Android can't add. The Android app is coming soon.",
+    )
+    expect(appsSentence()).toBe(
+      'The desktop app needs no extension: it has everything built in. The Android app is coming soon.',
+    )
+  })
+
+  it('names it in the sentences that name the apps, with the Android app as coming', async () => {
+    const { appsReachSentence, connectExtensionOrApps, connectOrApps } = await explainWithDesktop()
+    expect(connectOrApps()).toBe('FXM Connect or the desktop app')
+    expect(connectExtensionOrApps()).toBe(
+      'the free FXM Connect browser extension or the desktop app',
+    )
+    expect(appsReachSentence('YouTube Music')).toBe(
+      'FXM reaches YouTube Music through the free FXM Connect browser extension, or through the desktop app. The Android app is coming soon.',
     )
   })
 })

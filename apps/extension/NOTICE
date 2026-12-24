@@ -4,8 +4,15 @@ https://github.com/Pratyay-ops/FXM
 FXM Connect is part of FXM, a free and open-source music player. It is licensed under the
 Apache License, Version 2.0, whose text is in the LICENSE file next to this one.
 
-FXM Connect bundles no third-party code: its scripts are built from FXM's own source code, in
-apps/extension of the repository, and FXM's own build script draws its icons.
+FXM Connect's scripts are built from FXM's own source code, in apps/extension and the shared
+packages of the repository, and FXM's own build script draws its icons. The optional YouTube
+Music account reader also bundles these third-party libraries:
+
+- youtubei.js 18.1.0, Copyright (c) 2021 LuanRT, under the MIT License.
+- @bufbuild/protobuf 2.16.0, under the Apache License, Version 2.0 and the BSD 3-Clause
+  License.
+- fflate 0.8.3, Copyright (c) 2026 Arjun Barrett, under the MIT License.
+- meriyah 7.4.0, Copyright (c) 2019 and later, KFlash and others, under the ISC License.
 
 FXM is an independent open-source project, not affiliated with or endorsed by YouTube, Google,
 Spotify or Last.fm.

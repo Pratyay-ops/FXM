@@ -103,6 +103,12 @@ export interface DirectAudioEngineOptions {
    * passes `isMediaReadable` with its platform, which knows the hosts that send CORS headers.
    */
   isReadable?: (stream: StreamOption) => boolean
+  /**
+   * Rewrites the URL a routed (`crossorigin="anonymous"`) element loads for `stream`, e.g. the
+   * desktop app's `fxm-media:` scheme for googlevideo (stage 7.6). Plain elements, expiry, URL
+   * cache checks and failure memory always keep using the original `stream.url`.
+   */
+  resolveMediaUrl?: (stream: StreamOption) => string | undefined
   /** A steady clock in milliseconds, for fades. Default: `performance.now`. */
   clock?: () => number
 }
@@ -192,6 +198,7 @@ export class DirectAudioEngine implements Engine {
   readonly #now: () => number
   readonly #clock: () => number
   readonly #isReadable: (stream: StreamOption) => boolean
+  readonly #resolveMediaUrl: ((stream: StreamOption) => string | undefined) | undefined
   #createContext: (() => EffectsContext) | undefined
   /** The elements the browser lets start without a user gesture. */
   readonly #unlocked = new WeakSet<HTMLAudioElement>()
@@ -244,6 +251,7 @@ export class DirectAudioEngine implements Engine {
     this.#now = options.now ?? Date.now
     this.#clock = options.clock ?? (() => performance.now())
     this.#isReadable = options.isReadable ?? ((stream) => isLocalMediaUrl(stream.url))
+    this.#resolveMediaUrl = options.resolveMediaUrl
     this.#createContext =
       options.createAudioContext === null
         ? undefined
@@ -300,7 +308,7 @@ export class DirectAudioEngine implements Engine {
       this.#prepareSource(target, stream)
       // Setting src pauses the element anyway; pausing first makes that explicit everywhere.
       target.element.pause()
-      target.element.src = stream.url
+      target.element.src = this.#mediaUrl(stream, routed)
     }
     if (startAtMs > 0) this.#seekTo(startAtMs)
     this.#report()
@@ -355,7 +363,8 @@ export class DirectAudioEngine implements Engine {
       return
     }
     const { stream } = source
-    const target = this.#standbyElementFor(this.#wantsRouting(stream))
+    const routed = this.#wantsRouting(stream)
+    const target = this.#standbyElementFor(routed)
     if (target === undefined || !this.#unlocked.has(target.element)) {
       this.#dropStandby()
       return
@@ -368,7 +377,7 @@ export class DirectAudioEngine implements Engine {
     this.#standbySource = source
     this.#standbyFailed = false
     this.#prepareSource(target, stream)
-    target.element.src = stream.url
+    target.element.src = this.#mediaUrl(stream, routed)
   }
 
   /**
@@ -838,6 +847,12 @@ export class DirectAudioEngine implements Engine {
     this.#report()
   }
 
+  /** The URL an element loads for `stream`: rewritten for routed elements only. */
+  #mediaUrl(stream: StreamOption, routed: boolean): string {
+    if (!routed || this.#resolveMediaUrl === undefined) return stream.url
+    return this.#resolveMediaUrl(stream) ?? stream.url
+  }
+
   /**
    * Moves the active stream onto an element of the kind it wants now, at the same position and
    * playing if it was: to a routed one when an effect needs it, and with `downgrade` also back
@@ -860,7 +875,7 @@ export class DirectAudioEngine implements Engine {
     const target = this.#elementFor(routed)
     this.#makeActive(target)
     this.#prepareSource(target, source.stream)
-    target.element.src = source.stream.url
+    target.element.src = this.#mediaUrl(source.stream, routed)
     if (positionMs > 0) this.#seekTo(positionMs)
     if (resume) {
       this.#intent = 'play'

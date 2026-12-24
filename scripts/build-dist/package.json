@@ -1,6 +1,6 @@
 {
   "name": "@fxm/deploy",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "make dist and its checks: composes the site, the web app and the sandbox documents for Cloudflare Pages, with generated headers and third-party notices",
   "license": "Apache-2.0",
@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.0",
-    "@types/node": "^22.20.5"
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7"
   }
 }

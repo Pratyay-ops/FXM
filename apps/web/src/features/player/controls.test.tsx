@@ -39,6 +39,19 @@ describe('the seek bar', () => {
     expect(slider).toHaveAttribute('aria-valuetext', '0:00 of 3:00')
     expect(player.getState().positionMs).toBe(0)
   })
+  it('hides the duplicate time labels from screen readers', async () => {
+    const { player } = setupTestPlayback()
+    await player.setQueue(testTracks('a'), { autoplay: false })
+    const { container } = render(<SeekBar />)
+
+    expect(screen.getByRole('slider', { name: 'Seek' })).toHaveAttribute(
+      'aria-valuetext',
+      '0:00 of 3:00',
+    )
+    expect(
+      [...container.querySelectorAll('span')].map((span) => span.getAttribute('aria-hidden')),
+    ).toEqual(['true', 'true'])
+  })
 })
 
 describe('the like button', () => {
