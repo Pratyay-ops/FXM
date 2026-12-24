@@ -61,6 +61,7 @@ export function SettingsPage() {
   const modeLabelId = useId()
   const modeHelpId = useId()
   const themeLabelId = useId()
+  const themeHelpId = useId()
   const spotifyLabelId = useId()
   const spotifyHelpId = useId()
   const installLabelId = useId()
@@ -125,7 +126,7 @@ export function SettingsPage() {
           label="Theme"
           labelId={themeLabelId}
           help={
-            <p className="text-sm text-text-muted">
+            <p id={themeHelpId} className="text-sm text-text-muted">
               System follows your device's light or dark setting.
             </p>
           }
@@ -133,6 +134,7 @@ export function SettingsPage() {
           <SegmentedControl
             label="Theme"
             labelledBy={themeLabelId}
+            describedBy={themeHelpId}
             value={theme}
             options={THEME_OPTIONS}
             onChange={setTheme}

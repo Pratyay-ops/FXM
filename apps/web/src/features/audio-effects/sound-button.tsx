@@ -36,6 +36,7 @@ export function SoundButton() {
         size="sm"
         active={changes.changed}
         dot
+        aria-haspopup="dialog"
         onClick={() => openDialog()}
       />
     </div>
@@ -56,6 +57,7 @@ export function SoundShortcut({ className }: { className?: string }) {
     <button
       type="button"
       aria-label={soundLabel(changes)}
+      aria-haspopup="dialog"
       className={buttonClasses({
         variant: 'ghost',
         className: cn(

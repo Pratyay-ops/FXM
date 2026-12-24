@@ -133,20 +133,26 @@ function JobStatus({
     }
   }
   if (single) {
+    const phaseLabel =
+      (progress?.phase ?? (downloading ? 'downloading' : 'saving')) === 'saving'
+        ? 'Saving'
+        : 'Downloading'
     return (
       <div className="mt-4 space-y-2">
         <ProgressBar value={value} label={label} valueText={line} />
         <p className="text-sm text-text-muted">
-          {(progress?.phase ?? (downloading ? 'downloading' : 'saving')) === 'saving'
-            ? 'Saving'
-            : 'Downloading'}{' '}
-          · {line}
+          {phaseLabel} · {line}
+        </p>
+        {/* Phase changes only, without reading every byte percentage update. */}
+        <p aria-live="polite" aria-atomic="true" className="sr-only">
+          {title === undefined ? phaseLabel : `${phaseLabel} ${title}`}
         </p>
       </div>
     )
   }
   const total = progress?.total ?? 0
   const done = progress?.done ?? 0
+  const summary = total === 0 ? 'Starting' : `${done} of ${countLabel(total, 'song')} done`
   return (
     <div className="mt-4 space-y-2">
       <ProgressBar
@@ -155,9 +161,13 @@ function JobStatus({
         valueText={`${done} of ${total}`}
       />
       <p className="text-sm text-text-muted">
-        {total === 0 ? 'Starting' : `${done} of ${countLabel(total, 'song')} done`}
+        {summary}
         {title !== undefined &&
           ` · “${title}”: ${progress?.phase === 'saving' ? 'saving' : 'downloading'}, ${line}`}
+      </p>
+      {/* Announce song completion counts without reading every byte percentage update. */}
+      <p aria-live="polite" aria-atomic="true" className="sr-only">
+        {summary}
       </p>
       {folder !== undefined && <Notice>Saving to “{folder}”.</Notice>}
       {viaDownloads && <Notice>{MULTIPLE_DOWNLOADS}</Notice>}
