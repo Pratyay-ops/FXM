@@ -24,6 +24,7 @@ import { SponsorBlockCredit, SponsorBlockSetting } from '../sponsorblock/sponsor
 import { SpotifyAccountSettings } from '../spotify-account/spotify-account-settings'
 import { SyncSettings } from '../sync/sync-settings'
 import { YouTubeMusicAccountSettings } from '../youtube-music-account/youtube-music-account-settings'
+import { YouTubeUpdatesSetting } from '../youtube-updates/youtube-updates-setting'
 import { bundledNotices } from './bundled-notices'
 import { CatalogModeControl } from './catalog-mode-control'
 import { DownloadsSection } from './downloads-section'
@@ -73,6 +74,7 @@ export function SettingsPage() {
   const modeLabelId = useId()
   const modeHelpId = useId()
   const themeLabelId = useId()
+  const themeHelpId = useId()
   const spotifyLabelId = useId()
   const spotifyHelpId = useId()
   const installLabelId = useId()
@@ -124,6 +126,8 @@ export function SettingsPage() {
             className="w-full md:w-auto"
           />
         </SettingRow>
+        {/* F-Droid builds only: the opt-in for YouTube fixes from FXM's website (stage R.3). */}
+        <YouTubeUpdatesSetting />
       </SettingsSection>
 
       <SpotifyAccountSettings />
@@ -141,7 +145,7 @@ export function SettingsPage() {
           label="Theme"
           labelId={themeLabelId}
           help={
-            <p className="text-sm text-text-muted">
+            <p id={themeHelpId} className="text-sm text-text-muted">
               System follows your device's light or dark setting.
             </p>
           }
@@ -149,6 +153,7 @@ export function SettingsPage() {
           <SegmentedControl
             label="Theme"
             labelledBy={themeLabelId}
+            describedBy={themeHelpId}
             value={theme}
             options={THEME_OPTIONS}
             onChange={setTheme}

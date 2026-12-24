@@ -416,6 +416,28 @@ describe('Download', { timeout: 30_000 }, () => {
     expect(within(dialog).getByRole('button', { name: 'Download' })).toBeEnabled()
   })
 
+  it('announces download progress phases politely without spamming percentages', async () => {
+    await withDownloads([], { run: false })
+    const song = track(1)
+    fakeSaver({ asks: true })
+    useQualityStore.getState().setDownloadFormat('wav')
+    const user = userEvent.setup()
+    render(<Harness request={{ tracks: [song] }} />)
+    const dialog = await screen.findByRole('dialog', { name: 'Download' })
+    await user.click(await within(dialog).findByRole('button', { name: 'Download' }))
+
+    const live = await waitFor(() => {
+      const region = dialog.querySelector('[aria-live="polite"]')
+      expect(region).not.toBeNull()
+      return region as HTMLElement
+    })
+    expect(live).toHaveAttribute('aria-atomic', 'true')
+    expect(live.textContent).toMatch(/^Downloading/u)
+    expect(live.textContent).not.toMatch(/\d+%/u)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  })
+
   it('cancels with Cancel: the download it started, and the place it picked', async () => {
     // No tab runs the queue: the download waits until it is cancelled.
     await withDownloads([], { run: false })

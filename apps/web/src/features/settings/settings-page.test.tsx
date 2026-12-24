@@ -28,6 +28,12 @@ describe('Settings page', () => {
     expect(group).toHaveAccessibleDescription(/songs only, from any source/)
   })
 
+  it('links the theme control to its explanation', async () => {
+    renderApp('/settings')
+    const group = await screen.findByRole('radiogroup', { name: 'Theme' })
+    expect(group).toHaveAccessibleDescription("System follows your device's light or dark setting.")
+  })
+
   it('follows mode changes made elsewhere, such as the search page', async () => {
     renderApp('/settings')
     await screen.findByRole('radio', { name: 'Music + Video' })

@@ -231,7 +231,9 @@ export function SeekBar({ className }: { className?: string }) {
   const shown = dragged ?? position
   return (
     <div className={cn('flex w-full items-center gap-2 text-xs text-text-muted', className)}>
-      <span className="min-w-10 text-right tabular-nums">{formatTime(shown)}</span>
+      <span aria-hidden="true" className="min-w-10 text-right tabular-nums">
+        {formatTime(shown)}
+      </span>
       <RangeSlider
         label="Seek"
         min={0}
@@ -249,7 +251,9 @@ export function SeekBar({ className }: { className?: string }) {
         disabled={!hasTrack}
         className="min-w-0 flex-1"
       />
-      <span className="min-w-10 tabular-nums">{formatTime(duration)}</span>
+      <span aria-hidden="true" className="min-w-10 tabular-nums">
+        {formatTime(duration)}
+      </span>
     </div>
   )
 }
