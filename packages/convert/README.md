@@ -12,7 +12,7 @@ Conversion and tagging (stage 4.2): saving a download in the format the user pic
 | `demuxMp4Audio`, `writeM4a` | MP4 audio: the AAC track of YouTube's itag 18 or of a fragmented M4A, read with mp4box.js and written as a plain M4A with iTunes tags |
 | `writeMp3Tags`, `writeFlacTags`, `writeOggTags`, `writeWavTags` | The tag writers |
 | `tagsFromTrack`, `fetchCover` | The tags of a track: metadata, lyrics, and its cover as JPEG or PNG bytes |
-| `DeviceSaver`, `createBrowserDeviceSaver` | "Save to device": the interface each platform implements, and the browser's |
+| `DeviceSaver`, `createBrowserDeviceSaver` | Saving files: the interface each platform implements, and the browser's (save picker, folder picker, downloads) |
 | `exportFileName` | "Artist - Title.ext", safe on every file system: at most 200 bytes of UTF-8 before the extension, cut between whole characters |
 
 ## Formats and labels
@@ -42,8 +42,11 @@ Every saved file gets the same information in its format's own fields; a file wh
 | ISRC | TSRC | ISRC | ISRC | `----:com.apple.iTunes:ISRC` | ID3 | ISRC |
 | Lyrics | USLT, and SYLT when synced | LYRICS | LYRICS | ©lyr | ID3 | LYRICS |
 | Cover | APIC (front cover) | PICTURE block | METADATA_BLOCK_PICTURE | covr | ID3 | none (WebM has no place for it) |
+| Converted from lossy audio (below) | COMM, TXXX `FXM_SOURCE_CODEC` and `FXM_SOURCE_BITRATE` | COMMENT, FXM_SOURCE_CODEC, FXM_SOURCE_BITRATE | the same | ©cmt, `----:com.apple.iTunes:FXM_SOURCE_CODEC` and `…:FXM_SOURCE_BITRATE` | ICMT (+ ID3) | comment, FXM_SOURCE_CODEC, FXM_SOURCE_BITRATE |
 
 Earlier tags are replaced, not merged, so a source's stale title never outlives the new one; the audio is left byte for byte (the Ogg writer renumbers and re-checksums the pages after the new comment header). ID3v2.3 with UTF-16 text is what the widest range of players and file managers read. Lyrics come from LRCLIB (stage 1.8); synced lyrics also go into MP3's SYLT frame, and the other formats get their plain text, having no standard field for timings. Covers are the track's largest artwork, fetched with the platform's `fetch` (the web app's policy lets the app, not the embed, fetch from YouTube's and Spotify's image hosts) and kept only as JPEG or PNG: WebP is converted through a canvas where the browser can, or left out.
+
+**Where the audio came from.** A file made by re-encoding lossy audio (YouTube's Opus or AAC saved as FLAC, ALAC, WAV, MP3, AAC or Opus) says so in its own tags, so it never passes for more than it is, in FXM or anywhere else: a note for people in the comment field, "Converted by FXM from Opus (lossy, 160 kbps)" ("from the AAC audio of a video" for itag 18), and FXM's own free-form tags for programs, `FXM_SOURCE_CODEC` (a core codec: `opus`, `aac`, `mp3`, `vorbis`) and `FXM_SOURCE_BITRATE` (whole kbps, when the download knew it). `exportAudio` sets them from the plan (`withSourceTags`): only when it re-encodes a lossy source, whatever the caller passed, so the original, a remux and a lossless source's conversion carry none. FXM's Local files reads them back and labels such a file "converted from Opus", with its source's quality, never lossless (`apps/web/src/features/local-files`).
 
 The format facts come from the public specifications: ID3v2.3 (id3.org), the FLAC format, RFC 3533 (Ogg) and RFC 7845 (Ogg Opus), the Vorbis I specification, ISO/IEC 14496-12 and -14 with Apple's iTunes metadata atoms, and Microsoft's RIFF INFO list.
 
@@ -86,7 +89,19 @@ const target = await saver.choose({ fileName, mimeType, description }) // from t
 if (target) await target.write(blob) // after the conversion
 ```
 
-`createBrowserDeviceSaver()` uses the File System Access API's save picker where the browser has one (Chromium on desktop: the user picks the folder and the name) and otherwise downloads the file through a temporary link. Chromium creates the picked file, empty, as its picker closes, so a save that fails or is cancelled afterwards gives the target up (`discard`), which removes that file while it is still empty and never a file with content; a write that fails is aborted, leaving no half-written copy. The desktop and Android apps are to hand the web app a `DeviceSaver` of their own with `setDeviceSaver` (apps/web/src/features/downloads/save): the desktop bridge's `createDesktopDeviceSaver()` (stage 7.4) saves into the app's downloads folder, with no dialog, and the Android app's is to save into the device's music library. Neither app hands one over yet, and the Android app's "Save to Music folder" (stage 6.4) copies a download as it is. Their `choose` may reject: the app then says the file couldn't be written there and converts nothing.
+`createBrowserDeviceSaver()` uses the File System Access API's save picker where the browser has one (Chromium on desktop: the user picks the folder and the name) and otherwise downloads the file through a temporary link. Chromium creates the picked file, empty, as its picker closes, so a save that fails or is cancelled afterwards gives the target up (`discard`), which removes that file while it is still empty and never a file with content; a write that fails is aborted, leaving no half-written copy. `asksWhere()` says whether `choose` shows such a picker, which only a click opens: the web app's Download dialog then asks for an original's place once its type is known, with a second click, and otherwise saves it once downloaded.
+
+Several files (an album, a playlist) go into one folder, picked once:
+
+```ts
+const folder = await saver.chooseFolder?.({ id: 'fxm-downloads' }) // from the click
+// undefined: the user cancelled; null: no folder picker here, so choose() each file
+if (folder) await folder.target({ fileName, mimeType }).write(blob) // as each file is ready
+```
+
+The browser's `chooseFolder` is the folder picker (`showDirectoryPicker`, asking for write access, starting in Music and remembered by its `id`) where the browser has one, else `null`. A folder's target creates its file only when it is written, under the first free name ("Artist - Title.flac", then "Artist - Title (2).flac"), so a file that is there is never replaced (`numberedFileName`), and removes the file again if writing fails.
+
+The desktop app (stage 7.4) registers `createDesktopDeviceSaver()` with `setDeviceSaver` (apps/web/src/features/downloads/save), saving copies into its downloads folder with no dialog. The Android app is to hand the web app a `DeviceSaver` of its own (saving into the device's music library, and a folder with `chooseFolder` if it has one); until it does, the web app saves no files there, and its "Save to Music folder" (stage 6.4) copies a download as it is. Their `choose` may reject: the app then says the file couldn't be written there and converts nothing.
 
 ## Testing
 

@@ -24,7 +24,10 @@
  *   bytes the page can read: such streams (see `isReadable`) play on a second pair of elements
  *   with `crossorigin="anonymous"`, routed through the effects graph (`effects/web-audio.ts`),
  *   only while an effect needs it. A routed stream that fails before it plays (CORS, e.g. after a
- *   googlevideo redirect) plays again at once without effects.
+ *   googlevideo redirect with an FXM Connect older than 0.2.1) plays again at once without
+ *   effects. The `effects` status says why the equalizer can't process a stream
+ *   (`equalizerReason`): unreadable here, a read the browser refused, or Web Audio not started yet
+ *   (the next user gesture starts it, see {@link DirectAudioEngine.unlock}).
  *
  * Events are checked against the element's state when they arrive, so events of a replaced
  * source never leak through, even in a browser that delivers them late.
@@ -100,6 +103,12 @@ export interface DirectAudioEngineOptions {
    * passes `isMediaReadable` with its platform, which knows the hosts that send CORS headers.
    */
   isReadable?: (stream: StreamOption) => boolean
+  /**
+   * Rewrites the URL a routed (`crossorigin="anonymous"`) element loads for `stream`, e.g. the
+   * desktop app's `fxm-media:` scheme for googlevideo (stage 7.6). Plain elements, expiry, URL
+   * cache checks and failure memory always keep using the original `stream.url`.
+   */
+  resolveMediaUrl?: (stream: StreamOption) => string | undefined
   /** A steady clock in milliseconds, for fades. Default: `performance.now`. */
   clock?: () => number
 }
@@ -189,6 +198,7 @@ export class DirectAudioEngine implements Engine {
   readonly #now: () => number
   readonly #clock: () => number
   readonly #isReadable: (stream: StreamOption) => boolean
+  readonly #resolveMediaUrl: ((stream: StreamOption) => string | undefined) | undefined
   #createContext: (() => EffectsContext) | undefined
   /** The elements the browser lets start without a user gesture. */
   readonly #unlocked = new WeakSet<HTMLAudioElement>()
@@ -241,6 +251,7 @@ export class DirectAudioEngine implements Engine {
     this.#now = options.now ?? Date.now
     this.#clock = options.clock ?? (() => performance.now())
     this.#isReadable = options.isReadable ?? ((stream) => isLocalMediaUrl(stream.url))
+    this.#resolveMediaUrl = options.resolveMediaUrl
     this.#createContext =
       options.createAudioContext === null
         ? undefined
@@ -297,7 +308,7 @@ export class DirectAudioEngine implements Engine {
       this.#prepareSource(target, stream)
       // Setting src pauses the element anyway; pausing first makes that explicit everywhere.
       target.element.pause()
-      target.element.src = stream.url
+      target.element.src = this.#mediaUrl(stream, routed)
     }
     if (startAtMs > 0) this.#seekTo(startAtMs)
     this.#report()
@@ -352,7 +363,8 @@ export class DirectAudioEngine implements Engine {
       return
     }
     const { stream } = source
-    const target = this.#standbyElementFor(this.#wantsRouting(stream))
+    const routed = this.#wantsRouting(stream)
+    const target = this.#standbyElementFor(routed)
     if (target === undefined || !this.#unlocked.has(target.element)) {
       this.#dropStandby()
       return
@@ -365,7 +377,7 @@ export class DirectAudioEngine implements Engine {
     this.#standbySource = source
     this.#standbyFailed = false
     this.#prepareSource(target, stream)
-    target.element.src = stream.url
+    target.element.src = this.#mediaUrl(stream, routed)
   }
 
   /**
@@ -835,6 +847,12 @@ export class DirectAudioEngine implements Engine {
     this.#report()
   }
 
+  /** The URL an element loads for `stream`: rewritten for routed elements only. */
+  #mediaUrl(stream: StreamOption, routed: boolean): string {
+    if (!routed || this.#resolveMediaUrl === undefined) return stream.url
+    return this.#resolveMediaUrl(stream) ?? stream.url
+  }
+
   /**
    * Moves the active stream onto an element of the kind it wants now, at the same position and
    * playing if it was: to a routed one when an effect needs it, and with `downgrade` also back
@@ -857,12 +875,24 @@ export class DirectAudioEngine implements Engine {
     const target = this.#elementFor(routed)
     this.#makeActive(target)
     this.#prepareSource(target, source.stream)
-    target.element.src = source.stream.url
+    target.element.src = this.#mediaUrl(source.stream, routed)
     if (positionMs > 0) this.#seekTo(positionMs)
     if (resume) {
       this.#intent = 'play'
       this.#start(target.element)
     }
+  }
+
+  /** Why the equalizer can't process `stream`, which plays on a plain element. */
+  #unavailableReason(stream: StreamOption): NonNullable<AudioEffectsStatus['equalizerReason']> {
+    if (this.#unreadable.has(stream.url)) return 'read-failed'
+    if (!this.#isReadable(stream)) return 'unreadable'
+    const context = this.#context
+    if (context !== undefined && context.state !== 'running' && context.state !== 'closed') {
+      return 'suspended'
+    }
+    // No context could be created, or the browser refused to connect the element.
+    return 'no-web-audio'
   }
 
   /** Reports what the effects do to the active stream, when it changed. */
@@ -873,10 +903,12 @@ export class DirectAudioEngine implements Engine {
     const stream = this.#source?.stream
     const loaded = stream !== undefined && slot.element.hasAttribute('src')
     let equalizer: AudioEffectsStatus['equalizer'] = 'off'
+    let equalizerReason: AudioEffectsStatus['equalizerReason']
     if (effects.equalizer.enabled) {
       // A flat equalizer has nothing to process, wherever the stream plays.
       const processes = !loaded || slot.chain !== undefined || !shapesSound(effects.equalizer)
       equalizer = processes ? 'on' : 'unavailable'
+      if (!processes && stream !== undefined) equalizerReason = this.#unavailableReason(stream)
     }
     let loudness: AudioEffectsStatus['loudness'] = 'off'
     let loudnessGainDb = 0
@@ -890,8 +922,11 @@ export class DirectAudioEngine implements Engine {
         loudnessGainDb = slot.chain === undefined ? Math.min(0, slot.gainDb) : slot.gainDb
       }
     }
-    const status: AudioEffectsStatus = { equalizer, loudness, loudnessGainDb }
-    const key = `${equalizer}|${loudness}|${loudnessGainDb}`
+    const status: AudioEffectsStatus =
+      equalizerReason === undefined
+        ? { equalizer, loudness, loudnessGainDb }
+        : { equalizer, equalizerReason, loudness, loudnessGainDb }
+    const key = `${equalizer}|${equalizerReason ?? ''}|${loudness}|${loudnessGainDb}`
     if (key === this.#reported) return
     this.#reported = key
     this.#events.emit('effects', status)

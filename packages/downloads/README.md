@@ -62,7 +62,7 @@ With a resolver, `downloadAvailability` also asks `canResolve`: a track whose au
 `createPolicyDownloadResolver` follows the playback policy's order of preference (`planPlayback`): the user's pin, the track's own audio, its linked song or its match, and with "prefer lossless" an ISRC-verified or Auto lossless match first. It differs from playback where a download must:
 
 - **Only downloadable streams:** progressive and not capped, and for YouTube only URLs that **passed the end-of-file probe** (`fullLength: 'verified'`). When the top rung has none, it asks the fallback rung (itag 18).
-- **The best quality:** `lossless` as the ceiling, audio only before a muxed video, and streams this device can play first (`canPlay`, `canPlayType` in a browser), so the copy plays offline here.
+- **The best quality:** `lossless` as the ceiling, audio only before a muxed video, and only streams this device can play (`canPlay`, `canPlayType` in a browser), so the copy plays offline here. Quality comes before how sure the browser is: Firefox and Safari answer `maybe` for a type without codecs (`audio/flac`, `audio/mpeg`) and `probably` for `audio/ogg; codecs="vorbis"`, and an Internet Archive download there is still the item's FLAC or 320 kbps MP3 original, not its lossy Vorbis derivative. Among streams of the same quality, the one the browser is surest of wins, so a browser unsure of Opus in WebM downloads YouTube's AAC.
 - **No best guesses:** a Suggest-band match is never downloaded, because the offline copy would then play without review from then on. Only a pin, an Auto match or "Play best guesses" let it through; otherwise the download fails as `needs-review`.
 - **Fresh every time:** nothing is cached, so every call is a fresh resolution.
 - **Background work:** sources and the matcher are asked at the request budget's `bulk` priority (`priority` changes it), and the provider context's `fetch` must draw at the same one. The budget (1.2) then spaces the calls out, stops them while it keeps the last 100 calls of the hour for search and playback, and pauses them after a bot check, so "Download all" on a long playlist never blocks searching.
@@ -96,7 +96,7 @@ Every command is a change to a record in the `DownloadStore`, and only a **start
 
 ## Transfers
 
-`transfer()` asks for one bounded range at a time (4 MiB by default) with a single-range `Range` header, which is CORS-safelisted, so a page needs no preflight. It sends `cache: 'no-store'` so the browser's HTTP cache doesn't keep a second copy.
+`transfer()` asks for one bounded range at a time (4 MiB by default) with a single-range `Range` header, which is CORS-safelisted, so a page needs no preflight. It sends `cache: 'no-store'` so the browser's HTTP cache doesn't keep a second copy. A request that gets no answer within 30 s (`responseTimeoutMs`), or an answer whose body brings nothing for 30 s (`stallTimeoutMs`), fails like a dropped connection, so a connection that hangs never holds a download forever.
 
 - **`206`**: checked against the range asked for. `Content-Range`, when readable, gives the size. Many hosts don't expose it to pages (Internet Archive doesn't, see [CLEAN-ROOM.md](CLEAN-ROOM.md)), so the end is where the server says there is nothing more: a `416` (or an empty answer) to the range after the last byte. A chunk shorter than asked for is not enough on its own, since a server may cap its answers; it costs one more request per file.
 - **`200`**: the server ignored the range; the bytes already stored are skipped.
@@ -109,7 +109,8 @@ Every command is a change to a record in the `DownloadStore`, and only a **start
 | Failure | Next | Limit, then fails as |
 |---|---|---|
 | HTTP 401, 403, 410, 404; an expired URL; a page (text, JSON, HTML, XML) or an empty file instead of the file | Resolve afresh, continue from the stored bytes, never hand out the failed URL again | 3 fresh resolutions: `server` or `unavailable` |
-| **On the web, a request to a signed, IP-bound URL that gets no answer:** what a googlevideo redirect to another host looks like (its bytes are unreadable). Native HTTP on desktop and Android follows redirects | Resolve afresh | 3: `unverified` |
+| **On the web, a request to a signed, IP-bound URL that gets no answer:** first a readability check (`checkMediaRead` from `@fxm/player`, at most two one-byte requests). When the browser won't let the page read the bytes, the download fails at once (next row). Otherwise, as a passing redirect or failure: resolve afresh. Native HTTP on desktop and Android follows redirects and reads every answer, so neither applies there | Resolve afresh | 3: `unverified` |
+| **On the web, bytes the browser won't let the page read** (`UnreadableStreamError`): googlevideo's redirect to another host (`cms_redirect`) with an FXM Connect older than 0.2.1, whose header doesn't match the `Origin: null` the browser sends after it, or answers FXM Connect's rules don't apply to. The resolver checks too when the end-of-file probe failed, before asking for the fallback URL | Fail at once: no fresh resolution can help | `redirected`, `unreadable` |
 | No stream passed the end-of-file probe | Resolve afresh | 3: `unverified` |
 | No answer, offline | Wait for the network without counting, then resolve afresh (a new IP address invalidates signed URLs) | none |
 | `RateLimited` from the resolver: the request budget refused, or a source asks to slow down | Queue it again and hold its lane for the wait, without counting (see above) | none |

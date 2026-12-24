@@ -4,11 +4,11 @@
  * original for offline playback; only the saved copy is converted.
  *
  * Two pieces can be replaced: the converter (the worker running FXM's ffmpeg core) and the
- * device saver (the browser's file picker or downloads). The desktop app (stage 7.4) and the
- * Android app are to set their own saver with {@link setDeviceSaver}, so a saved file goes
- * through a native dialog or into the device's music library; neither does yet. The browser's
- * saver can't save in the Android app (its WebView drops downloads), so until the app has its
- * own, its track lists don't offer Save to device (`useSaveMenuItem` in `../menu.ts`).
+ * device saver (the browser's file picker or downloads). The desktop app (stage 7.4) registers
+ * `createDesktopDeviceSaver()` with {@link setDeviceSaver}, so saved files go into its downloads
+ * folder without a dialog. The Android app does not set one yet: its WebView drops downloads,
+ * so until it has its own, its track lists don't offer Save to device (`useSaveMenuItem` in
+ * `../menu.ts`) and offer "Save to Music folder" instead.
  *
  * @module
  */
@@ -36,9 +36,13 @@ import {
 } from '@fxm/core'
 import type { DownloadRecord } from '@fxm/downloads'
 import { mimeTypeOf } from '@fxm/player'
+import { appShowsImage } from '../../../lib/images'
+import { nativeDeviceSaver } from './device'
+
+export { setDeviceSaver } from './device'
 
 let converter: Converter | undefined
-let saver: DeviceSaver | undefined
+let browserSaver: DeviceSaver | undefined
 
 /** Where the app serves the ffmpeg core: its `ffmpeg/` folder (make dist puts it there). */
 export function coreBaseUrl(): string {
@@ -60,18 +64,17 @@ export function setConverter(next: Converter | undefined): void {
   converter = next
 }
 
-/** How saved files reach the device: the browser's picker or downloads by default. */
-export function getDeviceSaver(): DeviceSaver {
-  saver ??= createBrowserDeviceSaver()
-  return saver
-}
-
 /**
- * Replaces the device saver: the desktop and Android apps are to save their own way; tests pass
- * fakes. `undefined` goes back to the browser's.
+ * How saved files reach the device: the desktop or Android app's own saver once it set one
+ * (`setDeviceSaver`), else the browser's picker or downloads. Whether there is anywhere to save
+ * at all is `fileSavingAvailable()` (`./device`): the native apps have nowhere until they set
+ * theirs.
  */
-export function setDeviceSaver(next: DeviceSaver | undefined): void {
-  saver = next
+export function getDeviceSaver(): DeviceSaver {
+  const native = nativeDeviceSaver()
+  if (native !== undefined) return native
+  browserSaver ??= createBrowserDeviceSaver()
+  return browserSaver
 }
 
 /** A completed download whose file is there: with its file and what the file holds. */
@@ -208,6 +211,11 @@ export interface SaveOptions {
   readonly fetch: ProviderContext['fetch']
   /** The track's lyrics, when it has any. */
   readonly lyrics?: () => Promise<Lyrics | null | undefined>
+  /**
+   * Which of the track's covers may be fetched for the file, by URL. Default: what the app may
+   * load (`appShowsImage`), so no cover comes from Spotify while Spotify is switched off.
+   */
+  readonly showImage?: (url: string) => boolean
   readonly onProgress?: (done: number) => void
   readonly signal?: AbortSignal
 }
@@ -232,6 +240,7 @@ export async function saveDownload(
   options: SaveOptions,
 ): Promise<SaveResult> {
   const fail = (code: SaveErrorCode) => new SaveError(code, saveErrorText(code, options.format))
+  const showImage = options.showImage ?? appShowsImage
   try {
     const { plan } = savePlan(record, options.format, options.mp3Kbps)
     const type = mimeTypeOf(record.format) ?? 'application/octet-stream'
@@ -241,11 +250,14 @@ export async function saveDownload(
         throw fail('read-failed')
       }),
       withTimeout(
-        fetchCover(record.track.artwork, {
-          fetch: options.fetch,
-          toJpeg: canvasToJpeg,
-          ...(options.signal === undefined ? {} : { signal: options.signal }),
-        }),
+        fetchCover(
+          record.track.artwork.filter((image) => showImage(image.url)),
+          {
+            fetch: options.fetch,
+            toJpeg: canvasToJpeg,
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+          },
+        ),
         EXTRAS_TIMEOUT_MS,
         undefined,
       ),

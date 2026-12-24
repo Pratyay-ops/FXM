@@ -7,10 +7,10 @@
  * - `DesktopAudioEngine`: `<audio src>` only for URLs that passed the end-of-file probe, and the
  *   codec per `canPlayType` with the real macOS version (AAC before 15.4);
  * - the equalizer's readability rule (stage 8.1, `appEngineOptions()` of
- *   `features/audio-effects/connect.ts`), as the browser's engine has it: the engine routes the
- *   user's files, downloads and the free sources through Web Audio, never googlevideo, which the
- *   webview loads without CORS until the app plays it through stage 7.6's `fxm-media:` scheme,
- *   which isn't wired in yet;
+ *   `features/audio-effects/connect.ts`), as the browser's engine has it: `DesktopAudioEngine`
+ *   routes progressive googlevideo streams through stage 7.6's `fxm-media:` scheme when Web
+ *   Audio needs them (except WebM/Opus on macOS, where WebKit plays WebM past Web Audio, bug
+ *   276813; AAC/MP4 reaches it);
  * - `DESKTOP_PLAYER_OPTIONS`: streams loaded about 5 hours ago are resolved again, and a song
  *   whose probe got no answer is retried rather than skipped;
  * - the lifecycle's `refreshBeforeExpiryMs` (an hour) and the native network monitor;
@@ -22,7 +22,8 @@
  *
  * It also connects the third-party notices that every desktop release carries (stage 7.5) to
  * Settings → About ({@link connectDesktopNotices}), which reads them through the bridge when the
- * user opens them.
+ * user opens them, and registers the desktop downloads folder saver ({@link setUpDesktopDeviceSaver},
+ * stage 7.4) so Download and "Save to device…" save copies with no dialog.
  *
  * @module
  */
@@ -30,6 +31,7 @@
 import { isTauriRuntime } from '@fxm/platform'
 import type { NetworkMonitor } from '@fxm/player'
 import { appEngineOptions } from '../../features/audio-effects/connect'
+import { setDeviceSaver } from '../../features/downloads/save/device'
 import { configurePlayback, getPlayer } from '../../features/now-playing/playback'
 import { connectBundledNotices } from '../../features/settings/bundled-notices'
 
@@ -74,6 +76,31 @@ export async function setUpDesktopPlayback(
   })
   desktop.connect(getPlayer())
   return desktop.lifecycleOptions
+}
+
+/** Options for {@link setUpDesktopDeviceSaver}. Everything has a default; tests pass fakes. */
+export interface DesktopDeviceSaverSetupOptions {
+  /** Whether the app runs inside Tauri. Default: `isTauriRuntime()`. */
+  readonly tauri?: boolean
+  /** Loads the bridge. Default: `import('@fxm/desktop/bridge')`. */
+  readonly loadBridge?: () => Promise<Pick<DesktopBridge, 'createDesktopDeviceSaver'>>
+  /** Options for the bridge's `createDesktopDeviceSaver`, e.g. fake bindings. */
+  readonly saver?: Parameters<DesktopBridge['createDesktopDeviceSaver']>[0]
+}
+
+/**
+ * Inside Tauri: registers the desktop app's `DeviceSaver` (stage 7.4) with `setDeviceSaver`, so
+ * Download and "Save to device…" save copies into the desktop downloads folder with no dialog.
+ * Elsewhere it does nothing and the bridge is never downloaded.
+ */
+export async function setUpDesktopDeviceSaver(
+  options: DesktopDeviceSaverSetupOptions = {},
+): Promise<boolean> {
+  if (!(options.tauri ?? isTauriRuntime())) return false
+  const load = options.loadBridge ?? (() => import('@fxm/desktop/bridge'))
+  const { createDesktopDeviceSaver } = await load()
+  setDeviceSaver(createDesktopDeviceSaver(options.saver))
+  return true
 }
 
 /** Options for {@link connectDesktopNotices}. Everything has a default; tests pass fakes. */

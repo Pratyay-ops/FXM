@@ -6,6 +6,7 @@ import { buttonClasses } from '../../components/ui/button'
 import { LogoMark } from '../../components/ui/logo'
 import { PageTitle } from '../../components/ui/page'
 import { SegmentedControl } from '../../components/ui/segmented-control'
+import { noticesUrl, PUBLIC_NOTICES_URL } from '../../lib/notices'
 import { AppUpdateSetting } from '../app-update/app-update-setting'
 import { AudioEffectsSection, SOUND_SETTINGS_ID } from '../audio-effects/effects-section'
 import { AutoplaySetting } from '../autoplay/autoplay-setting'
@@ -24,6 +25,7 @@ import { SpotifyAccountSettings } from '../spotify-account/spotify-account-setti
 import { SyncSettings } from '../sync/sync-settings'
 import { bundledNotices } from './bundled-notices'
 import { CatalogModeControl } from './catalog-mode-control'
+import { DownloadsSection } from './downloads-section'
 import { AutoMatchSetting } from './matching-setting'
 import { NOTICES_ROUTE, showsBundledNotices } from './notices'
 import { BundledNoticesButton } from './notices-dialog'
@@ -34,7 +36,7 @@ import { useSettingsStore } from './settings-store'
 
 export const REPOSITORY_URL = 'https://github.com/Pratyay-ops/FXM'
 
-/** FXM's site, where its privacy page, disclaimer and the bundled code's notices are. */
+/** FXM's site, where its privacy page and disclaimer are. */
 export const SITE_URL = 'https://fxmusic.pages.dev'
 
 /**
@@ -42,14 +44,20 @@ export const SITE_URL = 'https://fxmusic.pages.dev'
  * they carry instead: the Android app's APK on a page of its own (notices.ts), the desktop app's
  * installers in a dialog (`bundledNotices()`, notices-dialog.tsx).
  */
-export const SITE_NOTICES_URL = `${SITE_URL}/third-party-notices.txt`
+export const SITE_NOTICES_URL = PUBLIC_NOTICES_URL
 
-/** The legal pages Settings → About links to. */
-export const LEGAL_LINKS = [
-  { href: `${SITE_URL}/privacy`, label: 'Privacy' },
-  { href: `${SITE_URL}/disclaimer`, label: 'Disclaimer' },
-  { href: SITE_NOTICES_URL, label: 'Third-party notices' },
-] as const
+/**
+ * The legal pages Settings → About links to. The third-party notices are this build's own
+ * (`noticesUrl`): the deploy that serves the web app has the notices of what it ships, which
+ * production's may not be (a preview, a newer build, a self-hosted copy).
+ */
+export function legalLinks(): readonly { href: string; label: string }[] {
+  return [
+    { href: `${SITE_URL}/privacy`, label: 'Privacy' },
+    { href: `${SITE_URL}/disclaimer`, label: 'Disclaimer' },
+    { href: noticesUrl(), label: 'Third-party notices' },
+  ]
+}
 
 /** The non-affiliation notice (R.4), in one line. */
 export const NON_AFFILIATION =
@@ -122,6 +130,8 @@ export function SettingsPage() {
       <PluginsSettings />
 
       <QualitySection capabilities={capabilities} />
+
+      <DownloadsSection capabilities={capabilities} />
 
       <SettingsSection title="Appearance">
         <SettingRow
@@ -197,12 +207,12 @@ export function SettingsPage() {
           <p>{NON_AFFILIATION}</p>
           {/* Links on their own: a full touch target each on phones and tablets. */}
           <ul aria-label="Legal" className="flex flex-wrap gap-x-6">
-            {LEGAL_LINKS.map((link) => (
+            {legalLinks().map((link) => (
               <li key={link.href}>
-                {link.href === SITE_NOTICES_URL && desktopNotices !== undefined ? (
+                {link.label === 'Third-party notices' && desktopNotices !== undefined ? (
                   // The notices the desktop app's installers carry, in a dialog (stage 7.5).
                   <BundledNoticesButton read={desktopNotices} siteHref={SITE_NOTICES_URL} />
-                ) : link.href === SITE_NOTICES_URL && apkNotices ? (
+                ) : link.label === 'Third-party notices' && apkNotices ? (
                   // The notices of what the APK bundles, shown in the app (stage 6.6).
                   <Link to={NOTICES_ROUTE} className={standaloneLinkClasses}>
                     {link.label}

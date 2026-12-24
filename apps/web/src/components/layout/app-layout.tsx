@@ -4,6 +4,8 @@ import { Outlet, ScrollRestoration, useLocation, useNavigation } from 'react-rou
 import { AppUpdateToast } from '../../features/app-update/app-update-toast'
 import { SoundDialogHost } from '../../features/audio-effects/sound-dialog-host'
 import { ConnectNotice } from '../../features/connect/connect-notice'
+import { DownloadDialogHost } from '../../features/downloads/save/download-dialog-host'
+import { useCurrentItem } from '../../features/now-playing/playback'
 import { PlaybackAnnouncer } from '../../features/now-playing/playback-problem'
 import { MiniPlayer, PlayerBar } from '../../features/player/player-bar'
 import { PwaShell } from '../../features/pwa/pwa-shell'
@@ -39,7 +41,8 @@ function NavigationProgress() {
  */
 export function AppLayout() {
   const handle = useRouteHandle()
-  useDocumentTitle(handle)
+  const currentItem = useCurrentItem()
+  useDocumentTitle(handle, currentItem?.track)
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const fullScreen = pathname === '/now-playing'
@@ -89,6 +92,8 @@ export function AppLayout() {
       <PlaybackAnnouncer />
       {/* The sleep timer, speed, equalizer and volume, opened from the bars and the menus. */}
       <SoundDialogHost />
+      {/* Download and Save to device, opened from the song menus, the lists and Now playing. */}
+      <DownloadDialogHost />
       {/* The app's one toast: confirmations of the catalog pages and of the library, also of
           actions taken in the sidebar, on every page. */}
       <FeedbackToast />

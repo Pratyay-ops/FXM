@@ -158,6 +158,44 @@ test.describe('with a saved queue', () => {
     await expect(page.getByRole('heading', { name: 'Now playing', level: 3 })).toBeFocused()
   })
 
+  test.describe('the player bar’s Queue button', () => {
+    const queueButton = (page: Page) =>
+      page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' })
+
+    test('opens the queue, and pressed again closes it back to the page it opened on', async ({
+      page,
+    }) => {
+      await page.goto('library')
+      await expect(page.getByRole('heading', { level: 1, name: 'Your library' })).toBeVisible()
+      const queue = queueButton(page)
+      await expect(queue).toHaveAttribute('aria-pressed', 'false')
+
+      await queue.click()
+      await expect(page).toHaveURL(/\/now-playing\?tab=queue$/)
+      await expect.poll(() => upNext(page)).toEqual(SEEDED_ORDER)
+      await expect(queue).toHaveAttribute('aria-pressed', 'true')
+
+      // From the keyboard too, and the focus stays on the button.
+      await queue.press('Space')
+      await expect(page).toHaveURL(/\/library$/)
+      await expect(page.getByRole('heading', { level: 1, name: 'Your library' })).toBeVisible()
+      await expect(queue).toHaveAttribute('aria-pressed', 'false')
+      await expect(queue).toBeFocused()
+    })
+
+    test('closes a queue opened straight from a link to Home, inside FXM', async ({ page }) => {
+      await page.goto('now-playing?tab=queue')
+      const queue = queueButton(page)
+      await expect(queue).toHaveAttribute('aria-pressed', 'true')
+
+      await queue.click()
+
+      await expect(page).toHaveURL(/\/app\/$/)
+      await expect(page.getByRole('heading', { level: 1, name: /^Good/ })).toBeVisible()
+      await expect(queue).toHaveAttribute('aria-pressed', 'false')
+    })
+  })
+
   test.describe('on a laptop window', () => {
     for (const viewport of [
       { width: 1280, height: 720 },
@@ -282,3 +320,48 @@ test.describe('on a 320 px phone', () => {
     await expect(page.getByText(/^This song can’t play here\. /)).toBeAttached()
   })
 })
+
+// The mini player: the track, then Like, Previous, Play and Next, each a 44 px target. Below
+// 360 px Like makes room for the title (Now playing has it); a long title is cut short.
+for (const width of [320, 360, 390]) {
+  test.describe(`the mini player on a ${width} px phone`, () => {
+    test.use({ viewport: { width, height: 720 }, hasTouch: true, isMobile: true })
+
+    test('fits its controls, and steps the queue without opening Now playing', async ({ page }) => {
+      await seedNowPlaying(page, { current: LONG_CREDITS })
+      await page.goto('./')
+      const player = page.getByRole('region', { name: 'Player' })
+      const like = player.getByRole('button', { name: 'Like' })
+      const narrow = width < 360
+      await (narrow ? expect(like).toBeHidden() : expect(like).toBeEnabled())
+
+      const card = await player.locator(':scope > div').boundingBox()
+      const track = await player.getByRole('link').boundingBox()
+      if (card === null || track === null) throw new Error('The mini player is not laid out')
+      let end = track.x + track.width
+      for (const name of [...(narrow ? [] : ['Like']), 'Previous', 'Play', 'Next']) {
+        const box = await player.getByRole('button', { name, exact: true }).boundingBox()
+        if (box === null) throw new Error(`${name} is not laid out`)
+        expect(box.width, name).toBeGreaterThanOrEqual(44)
+        expect(box.height, name).toBeGreaterThanOrEqual(44)
+        expect(box.x, `${name} after what comes before it`).toBeGreaterThanOrEqual(end - 0.5)
+        end = box.x + box.width
+        expect(end, `${name} inside the card`).toBeLessThanOrEqual(card.x + card.width)
+      }
+      const title = player.getByText(LONG_CREDITS.title, { exact: true })
+      const cut = await title.evaluate((element) => element.scrollWidth > element.clientWidth)
+      expect(cut, 'the long title is cut short').toBe(true)
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
+
+      await player.getByRole('button', { name: 'Next', exact: true }).tap()
+      await expect(player.getByRole('link')).toHaveAccessibleName(
+        /^Open now playing: Slow Flare by Odessa Rain/,
+      )
+      await player.getByRole('button', { name: 'Previous', exact: true }).tap()
+      await expect(player.getByRole('link')).toHaveAccessibleName(
+        /^Open now playing: Neon Harbor \(Extended Night Drive Version\)/,
+      )
+      await expect(page).toHaveURL(/\/app\/$/)
+    })
+  })
+}

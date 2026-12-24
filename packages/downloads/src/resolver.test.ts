@@ -23,6 +23,7 @@ import {
   type DownloadResolveRequest,
   NoDownloadableStreamError,
   type PolicyDownloadResolverOptions,
+  UnreadableStreamError,
 } from './resolver'
 
 function request(overrides: Partial<DownloadResolveRequest> = {}): DownloadResolveRequest {
@@ -150,6 +151,59 @@ describe('the policy download resolver', () => {
     expect(youtube.log).toEqual(['a:top', 'a:fallback'])
   })
 
+  it("says at once when the browser won't let the page read the unverified bytes", async () => {
+    // A probe that failed because the read was refused after googlevideo redirected it (an FXM
+    // Connect older than 0.2.1): the readability check tells, so no fallback URL is asked for.
+    const redirected = (redirect: RequestRedirect | undefined) => {
+      if (redirect !== 'manual') return Promise.reject(new TypeError('Failed to fetch'))
+      const response = new Response(null)
+      Object.defineProperty(response, 'type', { value: 'opaqueredirect' })
+      return Promise.resolve(response)
+    }
+    for (const [answer, reason] of [
+      [redirected, 'redirected'],
+      [() => Promise.reject(new TypeError('Failed to fetch')), 'refused'],
+    ] as const) {
+      const { resolver, youtube } = setup()
+      youtube.handler = async (candidate, { rung }) =>
+        ladderStreams(candidate.ref, { rung, fullLength: 'unverified', serial: 1 })
+      const checked: string[] = []
+      const ctx = testContext('full', {
+        fetch: async (input, init) => {
+          checked.push(String(input))
+          return answer(init?.redirect)
+        },
+      })
+      const error = await resolver
+        .resolve(testTrack('a'), request({ ctx }))
+        .catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(UnreadableStreamError)
+      expect(error).toMatchObject({ reason })
+      expect(youtube.log).toEqual(['a:top'])
+      expect(new Set(checked)).toEqual(new Set(['https://media.test/a/251?n=1']))
+    }
+  })
+
+  it('checks nothing where native HTTP reads every answer: desktop and Android', async () => {
+    const { resolver, youtube } = setup()
+    youtube.handler = async (candidate, { rung }) =>
+      ladderStreams(candidate.ref, { rung, fullLength: 'unverified', serial: 1 })
+    let fetches = 0
+    const ctx = testContext('full', {
+      platform: 'desktop',
+      fetch: async () => {
+        fetches += 1
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    const error = await resolver
+      .resolve(testTrack('a'), request({ ctx }))
+      .catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(NoDownloadableStreamError)
+    expect(fetches).toBe(0)
+    expect(youtube.log).toEqual(['a:top', 'a:fallback'])
+  })
+
   it('never hands out a URL that failed', async () => {
     const { resolver } = setup()
     const exclude = new Set(['https://media.test/a/251?n=1'])
@@ -167,6 +221,50 @@ describe('the policy download resolver', () => {
   it('prefers a stream this device can play, so the copy plays offline here', async () => {
     const { resolver } = setup({
       canPlay: (stream) => (stream.codec === 'opus' ? 'no' : 'probably'),
+    })
+    const { stream } = await resolver.resolve(testTrack('a'), request())
+    expect(stream.codec).toBe('aac')
+  })
+
+  it("keeps Internet Archive's original where the browser is only maybe sure of it", async () => {
+    // Firefox and Safari: `maybe` for a type without codecs (audio/flac, audio/mpeg), and
+    // `probably` for audio/ogg; codecs="vorbis".
+    const canPlay = (stream: StreamOption) => (stream.container === 'ogg' ? 'probably' : 'maybe')
+    const files = (ref: string): StreamOption[] => {
+      const { bitrateKbps: _unknown, ...vorbis } = flacStream(`${ref}.ogg`)
+      return [
+        flacStream(ref),
+        {
+          ...flacStream(`${ref}_320kb.mp3`),
+          codec: 'mp3',
+          container: 'mp3',
+          tier: 'high',
+          bitrateKbps: 320,
+        },
+        // The Archive's derivative, of a bitrate nobody states.
+        { ...vorbis, codec: 'vorbis', container: 'ogg', tier: 'normal' },
+      ]
+    }
+    const archive = new FakeStreamSource({ id: 'archive', expires: false })
+    archive.handler = async (candidate) => files(candidate.ref)
+    const { resolver } = setup({ sources: [archive], canPlay })
+    const track = testTrack('hit.flac', {
+      id: formatId('archive', 'track', 'item/hit.flac'),
+      source: 'archive',
+    })
+    expect((await resolver.resolve(track, request())).stream).toMatchObject({ codec: 'flac' })
+    // Without a lossless file, the 320 kbps MP3, not the Vorbis derivative.
+    archive.handler = async (candidate) => files(candidate.ref).slice(1)
+    expect((await resolver.resolve(track, request())).stream).toMatchObject({
+      codec: 'mp3',
+      bitrateKbps: 320,
+    })
+  })
+
+  it('downloads the stream the browser is surest of among those of the best quality', async () => {
+    // Opus 251 and AAC 140 are both high quality: a browser unsure of Opus gets AAC.
+    const { resolver } = setup({
+      canPlay: (stream) => (stream.codec === 'opus' ? 'maybe' : 'probably'),
     })
     const { stream } = await resolver.resolve(testTrack('a'), request())
     expect(stream.codec).toBe('aac')

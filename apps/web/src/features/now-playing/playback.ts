@@ -37,6 +37,7 @@ import {
   type PlayerState,
 } from '@fxm/player'
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
+import { appShowsImage } from '../../lib/images'
 import { connectAudioEffects, createAppEngine } from '../audio-effects/connect'
 import { connectAutoplay } from '../autoplay/autoplay'
 import { autoplayContextOf } from '../autoplay/autoplay-marks'
@@ -220,9 +221,11 @@ function createPlayback(options: PlaybackOptions, notify: () => void): Connected
     connectAudioEffects(player),
     player.subscribe(notify),
     // Media3's own session drives the notification and the lock screen in the Android app.
+    // The system's controls load the artwork themselves: only what the app may load (no
+    // Spotify image while Spotify is off, nothing its policy blocks).
     options.mediaSession === false || android !== undefined
       ? () => {}
-      : connectMediaSession(player),
+      : connectMediaSession(player, { showImage: appShowsImage }),
     options.recordPlays === false
       ? () => {}
       : connectPlayRecorder(player, { contextOf: autoplayContextOf }),

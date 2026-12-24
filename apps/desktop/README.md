@@ -105,7 +105,7 @@ The web app never uses the webview's own `fetch` here. In the desktop app, `crea
 
 | Requests to | `Origin` | `User-Agent`, unless the request names one |
 |---|---|---|
-| YouTube: InnerTube, `sw.js_data`, the player JavaScript, googlevideo, and its image servers `i.ytimg.com`, `*.ggpht.com`, `lh3.googleusercontent.com` and `yt3.googleusercontent.com` | None | The webview's own, which is a browser's: WebView2's, WebKitGTK's, or on macOS WKWebView's completed to Safari's |
+| YouTube: InnerTube, `sw.js_data`, the player JavaScript, googlevideo, and its image servers `i.ytimg.com`, `yt3.ggpht.com`, `lh3.googleusercontent.com` and `yt3.googleusercontent.com` | None | The webview's own, which is a browser's: WebView2's, WebKitGTK's, or on macOS WKWebView's completed to Safari's |
 | Spotify's API hosts | `https://open.spotify.com` | The same browser agent |
 | Spotify's image server `i.scdn.co`, and Last.fm's web player (`www.last.fm/player/station/`) | None | The same browser agent |
 | Services that ask apps to name themselves: MusicBrainz, Cover Art Archive, ListenBrainz, the Last.fm API, LRCLIB, Internet Archive, Jamendo, iTunes Search, SponsorBlock | None | FXM's: `FXM ( https://github.com/Pratyay-ops/FXM )`, as MusicBrainz asks |
@@ -307,10 +307,10 @@ context.createMediaElementSource(audio).connect(equalizer)
 
 **Stages 1.4 and 2.3 unchanged.** The stream is still the one the player chose: its `fullLength` from stage 1.4's probe, its `expiresAt` and `DesktopAudioEngine`'s rules apply to it, and only the URL the element loads changes. A 403 from googlevideo reaches the element as a 403, so stage 2.3 checks the URL's status and resolves it again as it would. Rust fetches the bytes as it resolved and probed the URL, so the requests leave from the address the URL is bound to, through the same proxy settings.
 
-**What uses it.** Nothing plays through it yet: stage 8.1's equalizer, which merged before this stage, still plays googlevideo past Web Audio in the desktop app, and says so. Its engine plays readable streams on `crossorigin` elements routed through Web Audio (`isReadable`), and in the desktop app it needs two things, still to be added:
+**What uses it.** `DesktopAudioEngine` (`bridge/engine.ts`) routes progressive googlevideo streams through the scheme when Web Audio needs them (`resolveMediaUrl` on `DirectAudioEngine`):
 
-- `isReadable` that also takes a googlevideo stream, `isStreamUrl(stream.url)` (its own rule takes `blob:` URLs, Internet Archive and Jamendo), except, on macOS, a WebM one: WebKit plays WebM past the Web Audio graph (below), so a routed WebM element would skip the graph's volume and fades along with the effects;
-- an option for the URL a routed element loads, `readableStreamUrl(stream) ?? stream.url`. Plain elements keep playing `stream.url` directly, so a readable path that fails on some webview costs only the effects: 8.1's engine already plays a routed stream that fails before it starts again without them.
+- `isReadable` takes a googlevideo stream (`isStreamUrl(stream.url)` for progressive streams, plus `blob:`, Internet Archive and Jamendo), except, on macOS, a WebM one: WebKit plays WebM past the Web Audio graph (below), so a routed WebM element would skip the graph's volume and fades along with the effects;
+- routed elements load `readableStreamUrl(stream) ?? stream.url`. Plain elements, expiry checks, standby cache hits and failure memory keep using the original `stream.url`, so a readable path that fails on some webview costs only the effects: 8.1's engine already plays a routed stream that fails before it starts again without them.
 
 **Measured.** The smoke test plays each verified stream from the scheme ([Live smoke test](#live-smoke-test)). On macOS 15.5 (WKWebView 20621.2.5.11.8), on 2026-10-26, with "Creep" by Radiohead (238.7 s): both streams played from the scheme in a muted `crossorigin="anonymous"` element through a Web Audio graph, 6 s from the start and then to their end after a seek to 4 s before it; the same URLs straight from googlevideo in such an element were refused, as googlevideo sends no CORS headers. The scheme fetched blocks of 1 MiB then; with today's 256 KiB, the same reads take about four times as many fetches, and a start waits for a quarter of the bytes.
 
@@ -419,7 +419,7 @@ Stages 2.9b (the desktop bridge in the web app) and 4.2 (conversion and "Save to
 
    and in `startDownloads`, right after `manager.start()`: `connectDesktopDownloads(manager, storage)`.
 2. **Settings → Downloads:** the folder from `createDesktopDownloadsFolder().current()`, with a button that calls `choose()` from its click.
-3. **Save to device** (stage 4.2): `setDeviceSaver(createDesktopDeviceSaver())` inside Tauri.
+3. **Save to device** (stage 4.2): wired in `apps/web/src/app/services/desktop.ts` (`setUpDesktopDeviceSaver()`), called from `apps/web/src/main.tsx` inside Tauri.
 4. **Spotify:** `getAppPlatform()` (`apps/web/src/features/connect/app-platform.ts`) passes `spotifySession: spotifyLogin.session` inside Tauri. Settings → Spotify account, on desktop: in the `logged-out` phase a "Log in to Spotify" button that calls `spotifyLogin.login()` from its click and then checks again; Disconnect also calls `spotifyLogin.logout()`; `spotifyLogin.onChange` checks again. Stage 6.5 has since given Settings that flow for the Android app's login window: the account sync's `services.loginWindow`, a `SpotifyLoginWindow` from `@fxm/platform` (`loginState`, `openLogin`, `logout`). An adapter from `spotifyLogin` to that interface lets the desktop app use the same flow instead ([the account sync's README](../web/src/features/spotify-account/README.md)).
 5. **Site:** the privacy page's sentence about the desktop and Android logins ("once they can connect an account") once the desktop login is wired in.
 

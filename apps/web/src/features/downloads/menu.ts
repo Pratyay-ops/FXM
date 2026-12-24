@@ -1,7 +1,7 @@
 /**
  * Download entries for the menus of track lists: "Download", "Cancel download" and "Remove
  * download", depending on where the track's download stands and whether it can be downloaded
- * here; for a finished one "Save to device…", or in the Android app "Save to Music folder".
+ * here; and for a finished one "Save to device…", or in the Android app "Save to Music folder".
  *
  * @module
  */
@@ -11,9 +11,11 @@ import { downloadId } from '@fxm/downloads'
 import { ArrowDownToLine, CircleMinus, CircleX, FolderDown, HardDriveDownload } from 'lucide-react'
 import { useCallback } from 'react'
 import type { MenuItem } from '../library/ui/menu'
-import { downloadTracks, removeDownloads, saveDownloadToMusic } from './actions'
+import { removeDownloads, requestDownload, saveDownloadToMusic } from './actions'
 import { useCanDownload, useDownloadStatuses } from './hooks'
 import { getDownloads } from './runtime'
+import { useSaveDestination } from './save/device'
+import { openSaveDialog } from './save/download-dialog-store'
 
 /** A row a download entry is for: its track ID, and its track when the cache has it. */
 export interface DownloadMenuRow {
@@ -65,7 +67,8 @@ export function useDownloadMenuItem(): DownloadMenuItem {
         id: 'download',
         label: 'Download',
         icon: ArrowDownToLine,
-        onSelect: () => void downloadTracks([track]),
+        // The Download dialog, or an offline copy only (Settings → Downloads).
+        onSelect: () => requestDownload([track]),
       }
     },
     [statuses, canDownload],
@@ -74,16 +77,17 @@ export function useDownloadMenuItem(): DownloadMenuItem {
 
 /**
  * The "Save to device…" entry of a row's menu: only for a song downloaded on this device, whose
- * file can be saved in another format (stage 4.2). `onSave` opens the save dialog. Not in the
- * Android app yet: it has no device saver of its own (`setDeviceSaver`), and its WebView drops
- * the browser saver's download (Capacitor gives it no download listener), so the copy would go
- * nowhere while the dialog said it was saved. There, "Save to Music folder" keeps a copy.
+ * file can be saved, in any format (stage 4.2), and only where this device can save files (not
+ * the Android app before it sets a saver of its own: its WebView drops the browser saver's
+ * download, so "Save to Music folder" keeps a copy there instead). `onSave` opens the save
+ * dialog; by default the app's (`openSaveDialog`).
  */
 export function useSaveMenuItem(
-  onSave: (track: Track) => void,
+  onSave: (track: Track) => void = openSaveDialog,
 ): (row: DownloadMenuRow) => MenuItem | undefined {
   const statuses = useDownloadStatuses()
-  const saves = getDownloads().plugin === undefined
+  const available = useSaveDestination() !== 'none'
+  const saves = available && getDownloads().plugin === undefined
   return useCallback(
     (row) => {
       const { track } = row

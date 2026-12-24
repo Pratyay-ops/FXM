@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
-import { choosePlaybackStream, type StreamOption } from '@fxm/core'
+import { choosePlaybackStream, equalizerPreset, type StreamOption } from '@fxm/core'
 import { Player } from '@fxm/player'
-import { FakeResolver, ladderStreams, testStream, testTracks } from '@fxm/player/testing'
+import {
+  FakeAudioContext,
+  FakeResolver,
+  ladderStreams,
+  testStream,
+  testTracks,
+} from '@fxm/player/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DesktopAudioEngine,
@@ -169,6 +175,77 @@ describe('DesktopAudioEngine', () => {
   it('plays an Internet Archive MP3 that was never probed', () => {
     const engine = engineWith(EVERYTHING, () => WINDOWS)
     expect(engine.canPlay(archiveMp3)).toBe('probably')
+  })
+
+  it('routes progressive googlevideo streams through fxm-media for the equalizer, except WebM on macOS', async () => {
+    const convertFileSrc = (path: string, scheme: string) =>
+      `${scheme}://localhost/${encodeURIComponent(path)}`
+    const internals = { convertFileSrc }
+    vi.stubGlobal('__TAURI_INTERNALS__', internals)
+    const rock = equalizerPreset('rock').gainsDb
+    const effects = {
+      equalizer: { enabled: true, gainsDb: rock, preset: 'rock' as const },
+      loudness: { enabled: false, targetLufs: -14 as const, mode: 'track' as const },
+    }
+    const gvOpus = testStream('gv-opus', {
+      url: 'https://rr1---sn-x.googlevideo.com/videoplayback?itag=251',
+      codec: 'opus',
+      container: 'webm',
+      protocol: 'progressive',
+      ipBound: true,
+      fullLength: 'verified',
+    })
+    const gvAac = testStream('gv-aac', {
+      url: 'https://rr1---sn-x.googlevideo.com/videoplayback?itag=140',
+      codec: 'aac',
+      container: 'mp4',
+      protocol: 'progressive',
+      ipBound: true,
+      fullLength: 'verified',
+    })
+
+    const makeEngine = (env: DesktopEnvironment) => {
+      const elements: HTMLAudioElement[] = []
+      const context = new FakeAudioContext({ sampleRate: 48_000 })
+      const engine = new DesktopAudioEngine({
+        createAudio: () => {
+          const audio = document.createElement('audio')
+          audio.canPlayType = (type: string) => EVERYTHING[type as keyof typeof EVERYTHING] ?? ''
+          elements.push(audio)
+          return audio
+        },
+        createAudioContext: () => context,
+        environment: () => env,
+      })
+      return { engine, elements }
+    }
+
+    try {
+      // On Windows, Opus routes through fxm-media: for Web Audio.
+      const win = makeEngine(WINDOWS)
+      win.engine.setEffects(effects)
+      await win.engine.load({ stream: gvOpus })
+      expect(win.elements[2]?.getAttribute('src')).toBe(
+        `fxm-media://localhost/${encodeURIComponent(gvOpus.url)}`,
+      )
+      expect(win.elements[0]?.hasAttribute('src')).toBe(false)
+      win.engine.destroy()
+
+      // On macOS, WebM/Opus stays on the plain element (WebKit bug 276813), while AAC routes.
+      const macos = makeEngine(mac('15.5.0'))
+      macos.engine.setEffects(effects)
+      await macos.engine.load({ stream: gvOpus })
+      expect(macos.elements[0]?.getAttribute('src')).toBe(gvOpus.url)
+      expect(macos.elements[2]?.hasAttribute('src')).toBe(false)
+
+      await macos.engine.load({ stream: gvAac })
+      expect(macos.elements[2]?.getAttribute('src')).toBe(
+        `fxm-media://localhost/${encodeURIComponent(gvAac.url)}`,
+      )
+      macos.engine.destroy()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

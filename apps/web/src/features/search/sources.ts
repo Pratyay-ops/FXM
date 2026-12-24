@@ -421,12 +421,11 @@ export interface ItemFeatures {
  * - Internet Archive, Jamendo and local files are always readable. A local file is on the
  *   device already: it gets the equalizer, but nothing to download.
  * - Plugin sources are unknown, so they get neither.
- * - The equalizer reads YouTube audio only in a browser with FXM Connect (stage 8.1, the player's
- *   `isMediaReadable`). The desktop and Android apps (`platform`) play it in their webview without
- *   reading it, so there it can't process YouTube or Spotify items: on desktop until the app plays
- *   them through stage 7.6's `fxm-media:` scheme, which isn't wired in yet, on Android until the
- *   app plays through its native player (stage 6.3's `NativeEngine`), which processes every
- *   stream.
+ * - The equalizer reads YouTube audio in a browser with FXM Connect and in the desktop app
+ *   (stage 8.1, the player's `isMediaReadable`, through stage 7.6's `fxm-media:` scheme on desktop;
+ *   on macOS only AAC/MP4 reaches Web Audio, while WebM/Opus bypasses it due to WebKit bug
+ *   276813). On Android it waits for the native player (stage 6.3's `NativeEngine`), which
+ *   processes every stream.
  */
 export function itemFeatures(
   capabilities: NetworkCapabilities,
@@ -439,6 +438,6 @@ export function itemFeatures(
     : source === 'archive' || source === 'jamendo' || source === 'local'
   return {
     download: readable && source !== 'local',
-    equalizer: readable && !(streamed && platform !== 'web'),
+    equalizer: readable && !(streamed && platform === 'android'),
   }
 }

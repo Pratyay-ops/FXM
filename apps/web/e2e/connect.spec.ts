@@ -247,8 +247,9 @@ test.describe('the tiers', () => {
     await expect(missingPanel(page)).toContainText(
       'Lite (experimental) adds YouTube Music and its ad-free audio.',
     )
+    // The Spotify account sync is out, and experimental (tested with a stand-in for Spotify).
     await expect(missingPanel(page)).toContainText(
-      "Full adds YouTube Music without Lite's experimental route, YouTube Music downloads, Spotify search and related artists and a read-only sync of your Spotify account.",
+      "Full adds YouTube Music without Lite's experimental route, YouTube Music downloads, Spotify search and related artists and a read-only sync of your Spotify account (experimental).",
     )
     // Desktop Chrome: the Chromium guide comes first, open, with Developer mode's warning, and
     // the main button leads to it.
