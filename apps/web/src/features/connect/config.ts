@@ -29,16 +29,13 @@ export const RELEASED = {
   /** FXM Connect listed on Edge Add-ons: stage R.2, once its first version is published there. */
   edgeAddon: false,
   /**
-   * The desktop app for macOS, Windows and Linux on GitHub Releases: stage 7.5. Turn it on with the
-   * landing page's `AVAILABLE.desktop`, once a release carries the installers
-   * (apps/desktop/README.md, "Releases"): the install guide then offers them.
+   * The desktop app for macOS, Windows and Linux on GitHub Releases: stage 7.5, shipped in v0.3.0.
    */
-  desktop: false,
+  desktop: true,
   /**
-   * The Android app (APK) on GitHub Releases: stage 6.6. Turn it on with the landing page's
-   * `AVAILABLE.android`, once a release carries the signed APKs (apps/mobile/RELEASING.md).
+   * The Android app (APK) on GitHub Releases: stage 6.6, shipped in v0.3.0.
    */
-  android: false,
+  android: true,
   /**
    * Downloads, in the format the source has (the original file): stage 4.1, on with the app's
    * composition root (stage 2.9b). YouTube songs where their bytes are readable (FXM Connect,

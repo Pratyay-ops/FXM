@@ -207,17 +207,17 @@ describe('embedView', () => {
         { phase: 'unavailable', problem: 'needs-youtube' },
         { layout: 'card', target, origin: ORIGIN, framed: false, device },
       ).message
-    // Only FXM Connect until the desktop or Android app is out (RELEASED).
+    // Both FXM Connect and the desktop/Android apps are out (RELEASED).
     expect(onItsOwn({ browser: 'chrome', os: 'windows' })).toEqual({
       kind: 'needs-youtube',
-      text: "FXM can't reach YouTube Music in this browser. Add the free FXM Connect extension.",
-      short: 'Needs FXM Connect to play here.',
+      text: "FXM can't reach YouTube Music in this browser. Add the free FXM Connect extension, or get the FXM app.",
+      short: 'Needs FXM Connect or the FXM app to play here.',
       action: 'install',
     })
     // Where the browser can't add it, what the device can do instead, as the app says it.
     expect(onItsOwn({ browser: 'safari', os: 'macos' })).toEqual({
       kind: 'needs-youtube',
-      text: "YouTube Music needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there.",
+      text: "YouTube Music needs FXM Connect, which Safari can't add. On this Mac, open FXM in Chrome, Edge, Brave or Firefox and add it there, or use the desktop app.",
       short: "YouTube Music can't play in this browser.",
       action: 'install',
     })
@@ -225,7 +225,7 @@ describe('embedView', () => {
       "YouTube Music needs FXM Connect, which isn't available on iPhone and iPad.",
     )
     expect(onItsOwn({ browser: 'chrome', os: 'android' })?.text).toBe(
-      "YouTube Music needs FXM Connect, which browsers on Android can't add. The Android app is coming soon.",
+      'For YouTube Music, use the Android app, which has everything built in.',
     )
 
     // A track that stopped for want of YouTube says the same, next to the play button.
@@ -244,7 +244,7 @@ describe('embedView', () => {
         framed: false,
         device: { browser: 'firefox', os: 'linux' },
       }).message,
-    ).toMatchObject({ short: 'Needs FXM Connect to play here.', action: 'install' })
+    ).toMatchObject({ short: 'Needs FXM Connect or the FXM app to play here.', action: 'install' })
   })
 
   it('shows the latest playback notice while ready', () => {
@@ -376,27 +376,27 @@ describe('helpers', () => {
     expect(messageFor('empty', 'album').text).toBe('This album has nothing this player can play.')
   })
 
-  it('names only FXM Connect for YouTube Music until an app is out, then the FXM app too', async () => {
+  it('names FXM Connect and the FXM app when an app is out, or only FXM Connect when none is', async () => {
     const place: EmbedPlace = { framed: false, device: { browser: 'chrome', os: 'windows' } }
-    expect(messageFor('needs-youtube', 'track', place)).toMatchObject({
-      text: "FXM can't reach YouTube Music in this browser. Add the free FXM Connect extension.",
-      short: 'Needs FXM Connect to play here.',
+    const message = messageFor('needs-youtube', 'track', place)
+    expect(message).toMatchObject({
+      text: "FXM can't reach YouTube Music in this browser. Add the free FXM Connect extension, or get the FXM app.",
+      short: 'Needs FXM Connect or the FXM app to play here.',
     })
-    // Once a release carries the desktop app (stage 7.5).
+    // Still two lines at most in the compact layout.
+    expect(message.short.length).toBeLessThanOrEqual(46)
+    // Before any release carries the desktop or Android apps.
     vi.resetModules()
     vi.doMock('../features/connect/config', async (importOriginal) => {
       const actual = await importOriginal<typeof import('../features/connect/config')>()
-      return { ...actual, RELEASED: { ...actual.RELEASED, desktop: true } }
+      return { ...actual, RELEASED: { ...actual.RELEASED, desktop: false, android: false } }
     })
     try {
-      const { messageFor: released } = await import('./view')
-      const message = released('needs-youtube', 'track', place)
-      expect(message).toMatchObject({
-        text: "FXM can't reach YouTube Music in this browser. Add the free FXM Connect extension, or get the FXM app.",
-        short: 'Needs FXM Connect or the FXM app to play here.',
+      const { messageFor: unreleased } = await import('./view')
+      expect(unreleased('needs-youtube', 'track', place)).toMatchObject({
+        text: "FXM can't reach YouTube Music in this browser. Add the free FXM Connect extension.",
+        short: 'Needs FXM Connect to play here.',
       })
-      // Still two lines at most in the compact layout.
-      expect(message.short.length).toBeLessThanOrEqual(46)
     } finally {
       vi.doUnmock('../features/connect/config')
       vi.resetModules()

@@ -121,16 +121,13 @@ export const AVAILABLE: Readonly<Record<Feature, boolean>> = {
    */
   embed: true,
   /**
-   * The Android APK on GitHub Releases: 6.6 (M5). Turn it on once a release carries the signed
-   * APKs (apps/mobile/RELEASING.md), with `RELEASED.android` in apps/web/src/features/connect.
+   * The Android APK on GitHub Releases: 6.6 (M5), shipped in v0.3.0.
    */
-  android: false,
+  android: true,
   /**
-   * The desktop app for macOS, Windows and Linux: 7.5 (M6), which builds its installers into every
-   * release from then on (apps/desktop/README.md, "Releases"). Turn it on once a release carries
-   * them, with `RELEASED.desktop` in apps/web/src/features/connect.
+   * The desktop app for macOS, Windows and Linux: 7.5 (M6), shipped in v0.3.0.
    */
-  desktop: false,
+  desktop: true,
   /**
    * FXM Connect as a Firefox add-on signed by Mozilla, the .xpi on GitHub Releases: R.2. Turn it
    * on once a release carries the signed file (apps/extension/README.md, "Store channels").

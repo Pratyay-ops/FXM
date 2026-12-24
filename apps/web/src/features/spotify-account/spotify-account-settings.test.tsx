@@ -198,19 +198,19 @@ describe('Settings → Spotify account', () => {
     )
   })
 
-  it('offers no FXM Connect on Android either, where browsers can’t add it', async () => {
+  it('offers the Android app instead of FXM Connect on Android, where browsers can’t add it', async () => {
     tier({ youtube: 'simple', spotify: 'unreachable', mediaBytes: false, fileSystem: false })
     asBrowser(USER_AGENTS.androidChrome)
     setup()
     const account = await section()
     expect(
       account.getByText(
-        "Connecting your account needs Spotify. Spotify needs FXM Connect, which browsers on Android can't add. The Android app is coming soon.",
+        'Connecting your account needs Spotify. For Spotify, use the Android app, which has everything built in.',
         { exact: false },
       ),
     ).toBeVisible()
     expect(account.queryByRole('link', { name: 'Get FXM Connect' })).toBeNull()
-    expect(account.getByRole('link', { name: 'See your options' })).toBeVisible()
+    expect(account.getByRole('link', { name: 'Get the Android app' })).toBeVisible()
   })
 
   it('tells a user of FXM Connect 0.1.0 that its note on the login setting is out of date', async () => {

@@ -56,6 +56,39 @@ function Player({ count }: { count: number }): ReactNode {
   )
 }
 
+function Credit(): ReactNode {
+  const t = useT(player)
+  return createElement(
+    'p',
+    null,
+    t.rich('credit', {
+      author: 'Ann',
+      link: (children) => createElement('a', { href: 'https://lrclib.net' }, children),
+      b: (children) => createElement('strong', null, children),
+    }),
+  )
+}
+
+const MemoLabel = memo(function MemoLabel({
+  t,
+  onRender,
+}: {
+  t: ReactTranslator<typeof player.messages>
+  onRender: () => void
+}) {
+  onRender()
+  return createElement('span', null, t('play'))
+})
+
+function Parent({ onRender }: { onRender: () => void }): ReactNode {
+  return createElement(MemoLabel, { t: useT(player), onRender })
+}
+
+function Orphan(): ReactNode {
+  useI18n()
+  return null
+}
+
 describe('React bindings', () => {
   it('render the source messages, then follow a switch of locale', async () => {
     const i18n = makeI18n()
@@ -69,18 +102,6 @@ describe('React bindings', () => {
 
   it('render rich messages as elements, with no key warnings', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    function Credit(): ReactNode {
-      const t = useT(player)
-      return createElement(
-        'p',
-        null,
-        t.rich('credit', {
-          author: 'Ann',
-          link: (children) => createElement('a', { href: 'https://lrclib.net' }, children),
-          b: (children) => createElement('strong', null, children),
-        }),
-      )
-    }
     render(makeI18n(), createElement(Credit))
     expect(container.innerHTML).toBe(
       '<p>Lyrics from <a href="https://lrclib.net">LRCLIB</a>, by <strong>Ann</strong></p>',
@@ -92,14 +113,7 @@ describe('React bindings', () => {
   it('give memoized children a new translator when the locale changes', async () => {
     const i18n = makeI18n()
     const renders = vi.fn()
-    const Label = memo(function Label({ t }: { t: ReactTranslator<typeof player.messages> }) {
-      renders()
-      return createElement('span', null, t('play'))
-    })
-    function Parent(): ReactNode {
-      return createElement(Label, { t: useT(player) })
-    }
-    render(i18n, createElement(Parent))
+    render(i18n, createElement(Parent, { onRender: renders }))
     expect(container.textContent).toBe('Play')
     await act(() => i18n.setLocale('de'))
     expect(container.textContent).toBe('Abspielen')
@@ -108,10 +122,6 @@ describe('React bindings', () => {
 
   it('need a provider', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    function Orphan(): ReactNode {
-      useI18n()
-      return null
-    }
     expect(() => act(() => root.render(createElement(Orphan)))).toThrow(
       'useI18n() needs an <I18nProvider> above it',
     )

@@ -163,26 +163,25 @@ describe('the onboarding page', { timeout: 30_000 }, () => {
     expect(within(full as HTMLElement).getAllByText('Experimental')).toHaveLength(1)
   })
 
-  it('marks the unreleased apps as coming soon wherever it names them', async () => {
+  it('marks unreleased apps as coming soon and offers released ones', async () => {
     setConnection()
     await openPage()
     const full = tierCards().getByRole('heading', { level: 3, name: 'Full' }).closest('li')
     expect(
-      within(full as HTMLElement).getByText(
-        'FXM Connect, the desktop app (coming soon) or the Android app (coming soon).',
-      ),
+      within(full as HTMLElement).getByText('FXM Connect, the desktop app or the Android app.'),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/The desktop and Android apps, which need no extension, are coming soon\./),
+      screen.getByText(
+        /The desktop and Android apps need no extension: they have everything built in\./,
+      ),
     ).toBeInTheDocument()
-    // Their guides say where to follow the release, with no steps for a file that isn't there.
+    // Both released apps show install steps and no "Coming soon" badge.
     for (const name of [/^Desktop app/, /^Android app/]) {
       const guide = within(guides())
         .getByRole('heading', { level: 3, name })
         .closest('details') as HTMLElement
-      expect(within(guide).getByText('Coming soon')).toBeInTheDocument()
-      expect(within(guide).getByText(/Not released yet/)).toBeInTheDocument()
-      expect(guide.querySelector('ol')).toBeNull()
+      expect(within(guide).queryByText('Coming soon')).toBeNull()
+      expect(guide.querySelector('ol')).not.toBeNull()
     }
   })
 
@@ -266,23 +265,17 @@ describe('the onboarding page', { timeout: 30_000 }, () => {
     expect(firefox.getByText(/removes temporary add-ons when it restarts/)).toBeInTheDocument()
   })
 
-  it('on Android: says what plays now, and that the app is coming soon', async () => {
+  it('on Android: says what plays now, and offers the released app', async () => {
     asBrowser(USER_AGENTS.androidChrome)
     setConnection()
     await openPage()
-    expect(guides()).toHaveAccessibleName('Other devices and apps')
+    expect(guides()).toHaveAccessibleName('Get everything')
     expect(guideTitles()[0]).toBe('Android app')
     const android = within(firstGuide())
     expect(firstGuide().open).toBe(true)
-    expect(android.getByText('Coming soon')).toBeInTheDocument()
-    expect(android.getByText(/Chrome on Android can't add extensions/)).toBeInTheDocument()
-    expect(android.getByText(/Until it's out, this browser plays free music/)).toBeInTheDocument()
-    expect(android.queryByText(/download the APK/)).toBeNull()
-    // Nothing to install here yet: no main button.
-    expect(within(status()).queryByRole('button')).toBeNull()
-    expect(
-      within(status()).getByText(/YouTube Music isn't available in this browser/),
-    ).toBeVisible()
+    expect(android.queryByText('Coming soon')).toBeNull()
+    expect(android.getByText(/download the APK/i)).toBeInTheDocument()
+    expect(within(status()).getByText(/YouTube Music needs the Android app here/)).toBeVisible()
   })
 
   it('on iPhone: no install, and the guides are for other devices', async () => {
@@ -345,11 +338,10 @@ describe('the onboarding page', { timeout: 30_000 }, () => {
     expect(within(missing).getByText(/turns it off whenever Developer mode is off/)).toBeVisible()
     expect(
       within(missing).getByText(
-        'The desktop and Android apps, which need no extension, are coming soon.',
+        'The desktop and Android apps need no extension: they have everything built in.',
       ),
     ).toBeVisible()
-    // No app is out, so there is no button for one.
-    expect(within(missing).queryByRole('button', { name: /Desktop app|Android app/ })).toBeNull()
+    expect(within(missing).getByRole('button', { name: 'Desktop app' })).toBeVisible()
 
     await user.click(within(missing).getByRole('button', { name: 'I removed it on purpose' }))
     await waitFor(() =>
