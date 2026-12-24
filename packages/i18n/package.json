@@ -1,6 +1,6 @@
 {
   "name": "@fxm/i18n",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "description": "FXM translations: keyed messages with ICU plurals and selects, locale negotiation, Intl formatting, a React provider and pseudo-locales",
   "license": "Apache-2.0",
