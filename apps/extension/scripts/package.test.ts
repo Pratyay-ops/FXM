@@ -70,9 +70,7 @@ describe('the release zips', () => {
       for (const name of scripts) {
         // The bundler marks where each module starts with its path from the folder it ran in,
         // which here is the test's.
-        const modules = [
-          ...(files.get(name)?.toString('utf8') ?? '').matchAll(/\/\/#region (\S+)/g),
-        ]
+        const modules = [...(files.get(name)?.toString('utf8') ?? '').matchAll(/^\t\/\/ (\S+)$/gm)]
         expect(modules.length, name).toBeGreaterThan(0)
         for (const [, path = ''] of modules) {
           expect(resolve(path).startsWith(SOURCE), `${name}: ${path}`).toBe(true)

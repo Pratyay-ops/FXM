@@ -15,22 +15,40 @@ overrides:
   # GHSA-pqg4-j6r4-53mv (critical, in quote()): web-ext's fx-runner pins shell-quote 1.10.0.
   # FXM never runs fx-runner (web-ext run), which only calls parse(), but no copy should be left.
   'shell-quote@>=1.8.4 <1.11.0': 1.11.0
+  # GHSA-xjj6-f33q-929c, GHSA-4w7w-5xrc-9h26, GHSA-2m5v-pch6-74hx and GHSA-qrxm-fqhp-jwvm:
+  # cheerio (in web-ext) and unifont (in Astro) keep vulnerable undici releases. All fixes
+  # passed the 14-day wait.
+  'undici@>=7.0.0 <7.30.1': 7.30.1
+  'undici@>=8.0.0 <8.12.2': 8.12.2
+  # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f: eslint,
+  # @ionic/utils-subprocess and foreground-child keep cross-spawn 7.0.6. 7.1.1 passed the
+  # 14-day wait.
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  # GHSA-37g9-w4hg-h9qr: happy-dom 21.0.4 keeps ws 8.22.0. 8.23.0 passed the 14-day wait.
+  'ws@>=8.0.0 <8.23.0': 8.23.0
+  # GHSA-p4f5-76q4-ffq7 (critical): Astro 7.3.8 (held for Node 22.20.0 compatibility) resolves
+  # vite 8.3.4. 8.3.7 is patched, passed the 14-day wait, and matches the workspace pin.
+  'vite@>=8.3.0 <8.3.7': 8.3.7
+  # GHSA-7c32-79xj-j3jp and related <8.0.0 advisories: @capacitor/cli 8.5.3 keeps tar 7.5.22.
+  # 8.0.2 passed the 14-day wait (Capacitor 9 uses ^8.0.2; cli calls only tar.extract).
+  'tar@<8.0.2': 8.0.2
+  # GHSA-wp8c-jm64-5g84: cheerio (in web-ext) keeps parse5 7.3.0. 8.1.1 is already used by
+  # @fxm/site and passed the 14-day wait.
+  'parse5@>=7.0.0 <8.1.1': 8.1.1
 
 # Advisories that make audit ignores (docs/DEVELOPMENT.md, "Security fixes"): FXM's use doesn't
 # reach the vulnerable code, and the fix waits for the 14 days or doesn't exist yet. Remove each
 # entry with its fix.
 auditConfig:
   ignoreGhsas:
-    # happy-dom <= 21.0.3, the test DOM: runs code on the host only on a page that evaluates
-    # JavaScript, which FXM's tests never turn on. 21.0.4 turns 14 days old on 2026-11-03.
-    - GHSA-834v-8h66-3h79
-    # undici 7.30.0 (cheerio in web-ext lint, which uses only cheerio.load) and 8.11.2 (unifont,
-    # for Astro's fonts, which the site doesn't use): a server's response can crash the process,
-    # but neither sends a request in FXM's use. 7.30.1 and 8.12.2 turn 14 days old on 2026-10-29.
-    - GHSA-xjj6-f33q-929c
-    # node-forge <= 1.4.0, in web-ext's Android runner: forged RSA signatures. FXM runs only
-    # web-ext lint, never the runner, and no fixed release exists yet.
-    - GHSA-86w9-cpqp-85rv
+    # domutils 3.2.2 (cheerio 1.2.0 in web-ext lint on FXM's own extension, and svgo 4.1.0 in
+    # Astro's build on FXM's own SVGs): removeSubsets() CPU DoS on deeply nested/wide documents.
+    # Neither runs on untrusted input, and no compatible fixed release exists yet (domutils 4.1.0
+    # removes isTag and breaks css-select 5.2.2 used by cheerio-select 2.1.0).
+    - GHSA-42h4-gpjh-8xhf
+    # domutils 3.2.2 (same dependency paths): getFeed() amplification on nested feed items.
+    # Neither web-ext lint nor svgo calls getFeed(), and no compatible fixed release exists yet.
+    - GHSA-67qx-9g9r-35qr
 
 # No engineStrict here: scripts/env.sh turns it on for every make target, scripts/run.sh command
 # and CI job, so they refuse any Node outside "engines" in package.json. Set here, it would also

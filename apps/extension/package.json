@@ -16,10 +16,10 @@
     "store:listing": "node --experimental-strip-types --disable-warning=ExperimentalWarning store/listing.ts"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.0",
-    "@types/node": "^22.20.5",
-    "fake-indexeddb": "^6.2.5",
-    "vite": "^8.3.4",
-    "web-ext": "^10.7.0"
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
+    "fake-indexeddb": "^6.2.9",
+    "vite": "8.3.7",
+    "web-ext": "^10.9.0"
   }
 }

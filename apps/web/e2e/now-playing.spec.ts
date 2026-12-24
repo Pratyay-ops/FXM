@@ -333,7 +333,8 @@ for (const width of [320, 360, 390]) {
       const player = page.getByRole('region', { name: 'Player' })
       const like = player.getByRole('button', { name: 'Like' })
       const narrow = width < 360
-      await (narrow ? expect(like).toBeHidden() : expect(like).toBeEnabled())
+      if (narrow) await expect(like).toBeHidden()
+      else await expect(like).toBeEnabled()
 
       const card = await player.locator(':scope > div').boundingBox()
       const track = await player.getByRole('link').boundingBox()
