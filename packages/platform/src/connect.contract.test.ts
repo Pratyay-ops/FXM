@@ -97,6 +97,7 @@ describe('the FXM Connect protocol', () => {
       'bad-request',
       'unsupported',
       'login-disabled',
+      'not-signed-in',
       'private-tab',
       'rate-limited',
       'network-error',

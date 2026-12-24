@@ -11,8 +11,14 @@ import { readZip } from './read-zip.ts'
 const pkg: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const LICENSE = readFileSync(new URL('../../../LICENSE', import.meta.url))
 const NOTICE = readFileSync(new URL('../NOTICE', import.meta.url), 'utf8')
-/** FXM Connect's own source folder, where every bundled module must come from. */
-const SOURCE = `${fileURLToPath(new URL('../src', import.meta.url))}${sep}`
+/** FXM source folders whose modules FXM Connect may bundle. */
+const SOURCES = [
+  fileURLToPath(new URL('../src', import.meta.url)),
+  fileURLToPath(new URL('../../../packages/core/src', import.meta.url)),
+  fileURLToPath(new URL('../../../packages/sources/src', import.meta.url)),
+].map((source) => `${source}${sep}`)
+/** Third-party runtime modules declared in NOTICE for the optional account reader. */
+const THIRD_PARTY_MODULES = ['youtubei.js', '@bufbuild/protobuf', 'fflate', 'meriyah']
 
 describe('package.json', () => {
   it('has a version both browsers accept, which the build writes into the manifests', () => {
@@ -21,11 +27,11 @@ describe('package.json', () => {
 })
 
 describe('NOTICE', () => {
-  it('says that FXM Connect is under the Apache License 2.0 and bundles no third-party code', () => {
+  it('attributes FXM Connect and the bundled YouTube Music reader dependencies', () => {
     const text = NOTICE.replace(/\s+/g, ' ')
     expect(text).toContain('Apache License, Version 2.0')
     expect(text).toContain('LICENSE file')
-    expect(text).toContain('bundles no third-party code')
+    for (const module of THIRD_PARTY_MODULES) expect(text).toContain(module)
     expect(text).toContain('not affiliated with or endorsed by YouTube, Google, Spotify or Last.fm')
   })
 })
@@ -63,17 +69,28 @@ describe('the release zips', () => {
   )
 
   it(
-    "bundle only FXM Connect's own source, as the NOTICE says",
+    'bundle only FXM source plus the account reader modules attributed in NOTICE',
     each((files) => {
       const scripts = [...files.keys()].filter((name) => name.endsWith('.js'))
       expect(scripts.sort()).toEqual(['background.js', 'content.js', 'options.js'])
       for (const name of scripts) {
-        // The bundler marks where each module starts with its path from the folder it ran in,
-        // which here is the test's.
-        const modules = [...(files.get(name)?.toString('utf8') ?? '').matchAll(/^\t\/\/ (\S+)$/gm)]
+        // The bundler marks where each module starts with a source path from the folder it ran
+        // in. Its generated runtime is not a third-party dependency; the only external modules
+        // are the four packages attributed in NOTICE.
+        const modules = [
+          ...(files.get(name)?.toString('utf8') ?? '').matchAll(/^\t\/\/ (\S+)$/gm),
+        ].filter(([, path = '']) => path !== '---')
         expect(modules.length, name).toBeGreaterThan(0)
         for (const [, path = ''] of modules) {
-          expect(resolve(path).startsWith(SOURCE), `${name}: ${path}`).toBe(true)
+          const resolved = resolve(path)
+          const isFxmSource = SOURCES.some((source) => resolved.startsWith(source))
+          const isDeclaredDependency = THIRD_PARTY_MODULES.some((module) =>
+            resolved.includes(`${sep}node_modules${sep}${module}${sep}`),
+          )
+          expect(
+            isFxmSource || isDeclaredDependency || path === '\\0rolldown/runtime.js',
+            `${name}: ${path}`,
+          ).toBe(true)
         }
       }
     }),
