@@ -14,6 +14,7 @@ import { DiagnosticsSection } from '../connect/diagnostics'
 import { ConnectSettingsEntry } from '../connect/settings-entry'
 import { ExternalLink as ExternalTextLink, standaloneLinkClasses } from '../connect/ui'
 import { ConverterAbout } from '../downloads/save/credit'
+import { FloatingWidgetSetting } from '../floating-widget/floating-widget-setting'
 import { PluginsSettings } from '../plugins/plugins-settings'
 import { InstallAction, InstallHelp } from '../pwa/install-setting'
 import { isInstallableWebApp } from '../pwa/web-app'
@@ -107,6 +108,7 @@ export function SettingsPage() {
         <AutoMatchSetting />
         <AutoplaySetting />
         <SponsorBlockSetting />
+        <FloatingWidgetSetting />
       </SettingsSection>
 
       {/* Stage 8.1; the Sound dialog's "More in Settings" links here. */}

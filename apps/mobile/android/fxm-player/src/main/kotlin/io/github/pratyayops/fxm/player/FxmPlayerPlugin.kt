@@ -5,9 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.ApplicationInfo
+import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import com.getcapacitor.JSObject
@@ -37,6 +39,9 @@ class FxmPlayerPlugin : Plugin() {
   private var visible = true
   /** Set once the renderer died: nothing may reach the dead page any more. */
   @Volatile private var gone = false
+  /** Remembers a pending show request while the user visits Android's overlay permission screen. */
+  private var pendingShowAfterPermission = false
+  private var pendingLayout: WidgetLayoutMode? = null
   /** Work that waits for the service, run on the main thread once it is bound. */
   private val waiting = mutableListOf<(PlaybackService?) -> Unit>()
 
@@ -57,6 +62,9 @@ class FxmPlayerPlugin : Plugin() {
         val connected = (binder as? PlaybackService.LocalBinder)?.service
         service = connected
         connected?.setVisible(visible)
+        connected?.floatingWidget?.onStatusChanged = { status ->
+          if (!gone) notifyListeners("floatingWidget", js(PlayerMessages.floatingWidgetStatus(status)))
+        }
         flush(connected)
       }
 
@@ -88,6 +96,24 @@ class FxmPlayerPlugin : Plugin() {
   }
 
   override fun handleOnStart() = setVisible(true)
+
+  override fun handleOnResume() {
+    super.handleOnResume()
+    val shouldShow = pendingShowAfterPermission && Settings.canDrawOverlays(context)
+    val layout = pendingLayout
+    if (pendingShowAfterPermission && Settings.canDrawOverlays(context)) {
+      pendingShowAfterPermission = false
+      pendingLayout = null
+    }
+    main.post {
+      val current = service
+      if (shouldShow && current != null) {
+        current.floatingWidget.show(layout)
+      } else if (current != null) {
+        current.floatingWidget.emitStatus()
+      }
+    }
+  }
 
   override fun handleOnStop() = setVisible(false)
 
@@ -225,6 +251,60 @@ class FxmPlayerPlugin : Plugin() {
     onService(call) {
       it.coordinator.release()
       call.resolve()
+    }
+  }
+
+  /** Current floating rider widget status (permission, active state and layout mode). */
+  @PluginMethod
+  fun getFloatingWidgetStatus(call: PluginCall) {
+    onService(call) { call.resolve(js(PlayerMessages.floatingWidgetStatus(it.floatingWidget.status()))) }
+  }
+
+  /** Opens Android's "Display over other apps" settings screen for FXM. */
+  @PluginMethod
+  fun requestFloatingWidgetPermission(call: PluginCall) {
+    if (Settings.canDrawOverlays(context)) {
+      pendingShowAfterPermission = false
+      pendingLayout = null
+      call.resolve(JSObject().put("opened", false).put("permissionGranted", true))
+      return
+    }
+    val autoShow = call.data.optBoolean("autoShow", true)
+    val layout = parse(call) { PlayerMessages.floatingWidgetLayout(call.data.opt("layout")) } ?: return
+    pendingShowAfterPermission = autoShow
+    pendingLayout = layout
+    val intent =
+      Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val opened = runCatching { context.startActivity(intent); true }.getOrDefault(false)
+    call.resolve(JSObject().put("opened", opened).put("permissionGranted", false))
+  }
+
+  /** Shows the floating rider widget over other apps (when overlay permission is granted). */
+  @PluginMethod
+  fun showFloatingWidget(call: PluginCall) {
+    val layout = parse(call) { PlayerMessages.floatingWidgetLayout(call.data.opt("layout")) } ?: return
+    onService(call) {
+      call.resolve(js(PlayerMessages.floatingWidgetStatus(it.floatingWidget.show(layout))))
+    }
+  }
+
+  /** Hides the floating rider widget without stopping playback. */
+  @PluginMethod
+  fun hideFloatingWidget(call: PluginCall) {
+    onService(call) {
+      call.resolve(js(PlayerMessages.floatingWidgetStatus(it.floatingWidget.hide())))
+    }
+  }
+
+  /** Changes the floating rider widget's layout mode (`auto`, `horizontal` or `vertical`). */
+  @PluginMethod
+  fun setFloatingWidgetLayout(call: PluginCall) {
+    val layout =
+      parse(call) { PlayerMessages.floatingWidgetLayout(call.data.opt("layout"), required = true) }
+        ?: return
+    onService(call) {
+      call.resolve(js(PlayerMessages.floatingWidgetStatus(it.floatingWidget.setLayoutMode(layout))))
     }
   }
 

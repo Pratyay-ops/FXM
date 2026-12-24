@@ -234,6 +234,25 @@ describe('the Android project', () => {
       // The equalizer runs in Media3's audio sink, on every stream.
       expect(kotlin('PlaybackService.kt')).toContain('.setAudioProcessors(arrayOf(equalizer))')
     })
+
+    it('exposes the opt-in floating rider widget and cleans it up with the service', () => {
+      const manifest = player('src/main/AndroidManifest.xml')
+      expect(manifest).toContain(
+        '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />',
+      )
+      const plugin = kotlin('FxmPlayerPlugin.kt')
+      for (const method of [
+        'getFloatingWidgetStatus',
+        'requestFloatingWidgetPermission',
+        'showFloatingWidget',
+        'hideFloatingWidget',
+        'setFloatingWidgetLayout',
+      ]) {
+        expect(plugin, method).toContain(`fun ${method}(call: PluginCall)`)
+      }
+      const service = kotlin('PlaybackService.kt')
+      expect(service).toContain('floatingWidget.destroy()')
+    })
   })
 
   describe('downloads and the device’s music (fxm-downloads)', () => {

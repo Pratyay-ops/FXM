@@ -51,6 +51,10 @@ class PlaybackService : MediaSessionService() {
   lateinit var coordinator: Coordinator
     private set
 
+  /** The floating rider widget overlay controller. Use on the main thread only. */
+  lateinit var floatingWidget: FloatingWidgetController
+    private set
+
   private val ticker =
     object : Runnable {
       override fun run() {
@@ -92,6 +96,8 @@ class PlaybackService : MediaSessionService() {
 
     coordinator =
       Coordinator(ExoPort(player, equalizer), table, WebViewRecovery, { System.currentTimeMillis() }, HandlerScheduler(handler))
+    floatingWidget = FloatingWidgetController(this, coordinator)
+    coordinator.onOverlayStateChanged = { state -> handler.post { floatingWidget.updateState(state) } }
     sessionPlayer =
       SessionPlayer(
         player,
@@ -156,6 +162,7 @@ class PlaybackService : MediaSessionService() {
   override fun onDestroy() {
     // The ticker, and whatever the coordinator scheduled: nothing may reach a released player.
     handler.removeCallbacksAndMessages(null)
+    if (::floatingWidget.isInitialized) floatingWidget.destroy()
     network.stop()
     session.release()
     sessionPlayer.release()
