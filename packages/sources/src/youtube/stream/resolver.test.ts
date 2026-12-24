@@ -302,6 +302,101 @@ describe('resolving a YouTube Music song', () => {
     expect(options.every((option) => option.fullLength === 'capped')).toBe(true)
   })
 
+  it('rotates visitorData and retries capped rungs when no rung succeeds', async () => {
+    const cappedVds = new Set([FIRST])
+    const visionosByVd: Route = (request) => {
+      if (request.url.pathname !== '/youtubei/v1/player') return undefined
+      if (clientOf(request) !== 'VISIONOS') return undefined
+      const vd = String(visitorDataOf(request) ?? '')
+      const copy = structuredClone(PLAYER_FIXTURES['visionos-song']) as Json
+      const adaptive = (copy.streamingData as Json).adaptiveFormats as Json[]
+      for (const format of adaptive) {
+        if (typeof format.url === 'string') {
+          format.url = `${format.url}&fxm_test_vd=${encodeURIComponent(vd)}`
+        }
+      }
+      return Response.json(copy)
+    }
+    const androidNoFormats: Route = onPlayer(
+      'ANDROID',
+      VIDEOS.song,
+      changed(PLAYER_FIXTURES['android-song'], {}, {}, { formats: [], adaptiveFormats: [] }),
+    )
+    const { audio, ctx, clients, swReads, players } = setup(
+      [onSwJsDataInTurn(FIRST, SECOND), visionosByVd, androidNoFormats],
+      {
+        googleVideo: {
+          answer: ({ url }) =>
+            cappedVds.has(url.searchParams.get('fxm_test_vd') ?? '')
+              ? new Response(null, { status: 403 })
+              : undefined,
+        },
+      },
+    )
+    const options = await audio.resolve(SONG, ctx, PREFS)
+    expect(options.find((option) => option.itag === 251)?.fullLength).toBe('verified')
+    expect(swReads()).toBe(2)
+    expect(clients()).toEqual(['VISIONOS', 'ANDROID', 'VISIONOS'])
+    expect(players().map(visitorDataOf)).toEqual([FIRST, FIRST, SECOND])
+    const health = await audio.health(ctx)
+    expect(health.lastWorking).toBe('visionos')
+    expect(health.rungs.find((r) => r.rung === 'visionos')).toMatchObject({
+      successes: 1,
+      consecutiveFailures: 0,
+    })
+  })
+
+  it('rotates visitorData a second time if the first retry is also capped', async () => {
+    const THIRD = 'CgtUaGlyZFZpc2l0b3IoAQ%3D%3D'
+    const cappedVds = new Set([FIRST, SECOND])
+    const visionosByVd: Route = (request) => {
+      if (request.url.pathname !== '/youtubei/v1/player') return undefined
+      if (clientOf(request) !== 'VISIONOS') return undefined
+      const vd = String(visitorDataOf(request) ?? '')
+      const copy = structuredClone(PLAYER_FIXTURES['visionos-song']) as Json
+      const adaptive = (copy.streamingData as Json).adaptiveFormats as Json[]
+      for (const format of adaptive) {
+        if (typeof format.url === 'string') {
+          format.url = `${format.url}&fxm_test_vd=${encodeURIComponent(vd)}`
+        }
+      }
+      return Response.json(copy)
+    }
+    const { audio, ctx, swReads, players } = setup(
+      [onSwJsDataInTurn(FIRST, SECOND, THIRD), visionosByVd],
+      {
+        options: { streamConfig: configWith({ 'android-muxed': { enabled: false } }) },
+        googleVideo: {
+          answer: ({ url }) =>
+            cappedVds.has(url.searchParams.get('fxm_test_vd') ?? '')
+              ? new Response(null, { status: 403 })
+              : undefined,
+        },
+      },
+    )
+    const options = await audio.resolve(SONG, ctx, PREFS)
+    expect(options.find((option) => option.itag === 251)?.fullLength).toBe('verified')
+    expect(swReads()).toBe(3)
+    expect(players().map(visitorDataOf)).toEqual([FIRST, SECOND, THIRD])
+  })
+
+  it('stops after at most two visitorData rotations and returns capped options once', async () => {
+    const THIRD = 'CgtUaGlyZFZpc2l0b3IoAQ%3D%3D'
+    const FOURTH = 'CgtGb3VydGhWaXNpdG9yKAE%3D'
+    const { audio, ctx, swReads, players } = setup(
+      [onSwJsDataInTurn(FIRST, SECOND, THIRD, FOURTH), ON.visionosSong],
+      {
+        options: { streamConfig: configWith({ 'android-muxed': { enabled: false } }) },
+        googleVideo: { capped: ['VISIONOS'] },
+      },
+    )
+    const options = await audio.resolve(SONG, ctx, PREFS)
+    expect(options).toHaveLength(5)
+    expect(options.every((option) => option.fullLength === 'capped')).toBe(true)
+    expect(swReads()).toBe(3)
+    expect(players().map(visitorDataOf)).toEqual([FIRST, SECOND, THIRD])
+  })
+
   it('starts on the rung that works while a failed one cools down, then tries it again', async () => {
     const routes = [onSwJsDataInTurn(FIRST), ON.visionosSong, ON.androidSong]
     const { audio, ctx, clients, advance } = setup(routes, {

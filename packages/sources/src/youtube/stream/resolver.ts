@@ -239,12 +239,16 @@ function videoIdOf(candidate: AudioCandidate): string {
   return candidate.ref
 }
 
+/** How many times `resolve` rotates `visitorData` when every rung yields capped URLs. */
+const MAX_CAPPED_VISITOR_RETRIES = 2
+
 /** What one resolution has seen so far. */
 interface Attempt {
   refreshed: boolean
   state: Extract<Playability, { kind: 'unavailable' }> | undefined
   unplayable: Extract<Playability, { kind: 'unplayable' }> | undefined
   capped: YouTubeStreamOption[]
+  readonly cappedRungs: StreamRungConfig[]
   errors: FxmError[]
 }
 
@@ -513,6 +517,7 @@ export function createYouTubeAudioSource(
     const checked = await probed(ctx, found, mode)
     if (checked.every((option) => option.fullLength === 'capped')) {
       attempt.capped.push(...checked)
+      attempt.cappedRungs.push(rung)
       return fail(
         'capped',
         new FxmError('Parse', `Every ${rung.id} URL for ${videoId} stops early (capped)`),
@@ -624,6 +629,7 @@ export function createYouTubeAudioSource(
         state: undefined,
         unplayable: undefined,
         capped: [],
+        cappedRungs: [],
         errors: [],
       }
       for (const rung of ladder) {
@@ -632,6 +638,39 @@ export function createYouTubeAudioSource(
         ctx.signal?.throwIfAborted()
         const found = await tryRung(ctx, rung, videoId, tools, attempt, mode)
         if (found !== undefined) return ordered(found, config, prefs)
+      }
+      // YouTube places some visitorData sessions in an A/B bucket whose direct URLs are all
+      // capped (403 at EOF). If every rung failed and at least one returned capped URLs, rotate
+      // visitorData and retry those capped rungs before giving up.
+      if (attempt.cappedRungs.length > 0 && !attempt.refreshed) {
+        attempt.refreshed = true
+        let previous = session.visitorData.current
+        for (let retry = 0; retry < MAX_CAPPED_VISITOR_RETRIES; retry += 1) {
+          ctx.signal?.throwIfAborted()
+          if (session.visitorData.current === previous) session.visitorData.invalidate()
+          const retryAttempt: Attempt = {
+            refreshed: true,
+            state: attempt.state,
+            unplayable: attempt.unplayable,
+            capped: [],
+            cappedRungs: [],
+            errors: [],
+          }
+          for (const rung of attempt.cappedRungs) {
+            ctx.signal?.throwIfAborted()
+            const found = await tryRung(ctx, rung, videoId, tools, retryAttempt, mode)
+            if (found !== undefined) return ordered(found, config, prefs)
+          }
+          const current = session.visitorData.current
+          if (
+            current === undefined ||
+            current === previous ||
+            retryAttempt.cappedRungs.length === 0
+          ) {
+            break
+          }
+          previous = current
+        }
       }
       return ordered(outcome(attempt, videoId), config, prefs)
     },
