@@ -79,7 +79,7 @@ export const BUDGETS = {
   /** What each lazy feature adds to the first load (see {@link GROUPS}). */
   youtube: 220_000,
   home: 21_300,
-  downloads: 14_800,
+  downloads: 17_500,
   /** A first visit of `/app/` until the network is idle, without the service worker. */
   firstLoad: 525_000,
   /** The same visit with the service worker, which stores the app shell for offline use. */

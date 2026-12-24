@@ -84,7 +84,7 @@ Measured at 0e98192, which is `develop` at ecaa869 with this stage's changes, in
 | `initial` | 333.4 kB, 47 files (1,031.6 kB on disk) | the same | 367.5 kB |
 | `youtube` | 198.4 kB, 3 files (760.1 kB on disk) | the same | 220 kB |
 | `home` | 19.2 kB, 6 files (51.0 kB on disk) | the same | 21.3 kB |
-| `downloads` | 13.4 kB, 3 files (36.3 kB on disk), 2 of them in the first load | the same | 14.8 kB |
+| `downloads` | 13.4 kB, 3 files (36.3 kB on disk), 2 of them in the first load | the same | 17.5 kB (raised from 14.8 kB after v0.3.0 native download wiring; 15.9 kB measured in CI) |
 | `firstLoad` | 477.1 kB, 85 requests | the same | 525 kB |
 | `firstVisit` | 1,696.4 kB, 264 requests | the same | 1,870 kB |
 | `lcp` | 5,768 ms (5,644 to 5,792 ms); 5,980 ms (5,900 to 6,044 ms); 5,776 ms (5,756 to 5,788 ms) | 5,976 ms (5,884 to 6,140 ms) | 6,600 ms |
