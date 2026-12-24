@@ -71,11 +71,8 @@ describe('the app’s playback', () => {
   })
 
   it('re-renders components when the state changes, and when the player is replaced', async () => {
-    function Status() {
-      return <p>{usePlayerState((state) => `${state.status} ${state.queue.items.length}`)}</p>
-    }
     const { player } = setupTestPlayback()
-    render(<Status />)
+    render(<PlayerStatus />)
     expect(screen.getByText('idle 0')).toBeInTheDocument()
 
     await act(() => player.setQueue(testTracks('a', 'b'), { autoplay: false }))
@@ -87,6 +84,10 @@ describe('the app’s playback', () => {
     expect(screen.getByText('idle 0')).toBeInTheDocument()
   })
 })
+
+function PlayerStatus() {
+  return <p>{usePlayerState((state) => `${state.status} ${state.queue.items.length}`)}</p>
+}
 
 describe('the review list', () => {
   it('records the best guesses the policy reports for queued tracks', async () => {

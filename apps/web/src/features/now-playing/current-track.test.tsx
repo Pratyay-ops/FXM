@@ -21,6 +21,12 @@ import {
 } from './current-track'
 import { setupTestPlayback, spotifyTrack, testCandidate } from './testing'
 
+function NowPlayingRow({ track, onRender }: { track: Track; onRender: (title: string) => void }) {
+  const status = useNowPlayingStatus(track.id)
+  onRender(track.title)
+  return <li aria-current={status === undefined ? undefined : 'true'}>{track.title}</li>
+}
+
 /** The part of a player's state the current track comes from. */
 function stateOf(queue: QueueState, status: PlayerStatus = 'playing'): PlayerState {
   return { queue, status } as PlayerState
@@ -252,15 +258,13 @@ describe('useNowPlayingStatus', () => {
     const { player, engine } = setupTestPlayback()
     const tracks = testTracks(...Array.from({ length: 50 }, (_, index) => `t${index}`))
     const renders: string[] = []
-    function Row({ track }: { track: Track }) {
-      const status = useNowPlayingStatus(track.id)
-      renders.push(track.title)
-      return <li aria-current={status === undefined ? undefined : 'true'}>{track.title}</li>
+    const onRender = (title: string) => {
+      renders.push(title)
     }
     render(
       <ul>
         {tracks.map((track) => (
-          <Row key={track.id} track={track} />
+          <NowPlayingRow key={track.id} track={track} onRender={onRender} />
         ))}
       </ul>,
     )
