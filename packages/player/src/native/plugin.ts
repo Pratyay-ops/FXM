@@ -262,6 +262,19 @@ export interface FxmPlayerEventMap {
   network: FxmPlayerNetwork
   /** The sleep timer paused playback: at its time, or at the end of the entry it waited for. */
   sleep: { readonly reason: 'timer' | 'end-of-track' }
+  /** The floating rider widget status changed (permission, active state or layout mode). */
+  floatingWidget: FloatingWidgetStatus
+}
+
+/** How the Android floating rider widget lays itself out. */
+export type FloatingWidgetLayout = 'auto' | 'horizontal' | 'vertical'
+
+/** Status reported by the native Android floating rider widget. */
+export interface FloatingWidgetStatus {
+  readonly supported: boolean
+  readonly permissionGranted: boolean
+  readonly active: boolean
+  readonly layout: FloatingWidgetLayout
 }
 
 /** A listener registration, as Capacitor returns it. */
@@ -346,6 +359,23 @@ export interface FxmPlayerPlugin {
    * run (screen off). When it pauses, the plugin sends `sleep`. Optional, like `setEffects`.
    */
   setSleepTimer?(options: FxmPlayerSleepTimer): Promise<void>
+  /** Current status of the Android floating rider widget. Optional. */
+  getFloatingWidgetStatus?(): Promise<FloatingWidgetStatus>
+  /** Opens Android's "Display over other apps" permission screen. Optional. */
+  requestFloatingWidgetPermission?(options?: {
+    readonly autoShow?: boolean
+    readonly layout?: FloatingWidgetLayout
+  }): Promise<{ readonly opened: boolean; readonly permissionGranted: boolean }>
+  /** Shows the floating rider widget over other apps. Optional. */
+  showFloatingWidget?(options?: {
+    readonly layout?: FloatingWidgetLayout
+  }): Promise<FloatingWidgetStatus>
+  /** Hides the floating rider widget without stopping playback. Optional. */
+  hideFloatingWidget?(): Promise<FloatingWidgetStatus>
+  /** Changes the floating rider widget layout mode (`auto`, `horizontal` or `vertical`). Optional. */
+  setFloatingWidgetLayout?(options: {
+    readonly layout: FloatingWidgetLayout
+  }): Promise<FloatingWidgetStatus>
   /** Adds a listener for one of the {@link FxmPlayerEventMap} events. */
   addListener<K extends keyof FxmPlayerEventMap>(
     eventName: K,

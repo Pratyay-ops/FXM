@@ -179,6 +179,13 @@ object PlayerMessages {
       else -> throw bad("Unknown repeat mode")
     }
 
+  fun floatingWidgetLayout(value: Any?, required: Boolean = false): WidgetLayoutMode? =
+    when (value) {
+      null, JSONObject.NULL -> if (required) throw bad("A widget layout is missing") else null
+      is String -> WidgetLayoutMode.fromWire(value) ?: throw bad("Unknown widget layout")
+      else -> throw bad("Unknown widget layout")
+    }
+
   /** A position in milliseconds: a finite, non-negative number. */
   fun position(json: JSONObject, name: String): Long = optionalNumber(json, name) ?: 0L
 
@@ -214,6 +221,13 @@ object PlayerMessages {
       .put("type", failure.type.wire)
       .put("status", failure.status ?: JSONObject.NULL)
       .put("message", failure.message)
+
+  fun floatingWidgetStatus(status: FloatingWidgetStatus): JSONObject =
+    JSONObject()
+      .put("supported", true)
+      .put("permissionGranted", status.permissionGranted)
+      .put("active", status.active)
+      .put("layout", status.layout.wire)
 
   /** The plugin event's name and payload. */
   fun event(event: Event): Pair<String, JSONObject> =

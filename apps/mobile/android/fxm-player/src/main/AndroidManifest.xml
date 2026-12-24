@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Media3's wake and Wi-Fi locks (C.WAKE_MODE_NETWORK) for screen-off streaming. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Opt-in floating rider widget over other apps (e.g. navigation maps); asked only when the
+         user turns it on. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application>
         <!-- Not exported: only FXM binds to it. The system's media controls, the lock screen,

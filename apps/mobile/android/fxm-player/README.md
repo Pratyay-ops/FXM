@@ -24,6 +24,7 @@ web app (WebView)                       this module (same process)
 | File | What |
 |---|---|
 | `Coordinator.kt` | The logic, testable on the JVM: the playlist of [slots](#slots-and-sources), what the web app decides, what happens natively when it does not answer |
+| `FloatingWidgetLayout.kt`, `FloatingWidgetController.kt` | The opt-in floating rider widget: pure-Kotlin portrait/landscape geometry and `WindowManager` overlay attached directly to the coordinator |
 | `PlaybackService.kt` | The `MediaSessionService`: ExoPlayer, the media session and notification, the ticker that reports the state |
 | `ExoPort.kt` | The coordinator's `PlayerPort` over ExoPlayer, and the playlist items |
 | `DataSources.kt` | `EntryResolver` (the `ResolvingDataSource` resolver: current URL and per-URL headers) and `LoadErrorPolicy` |
@@ -80,6 +81,7 @@ Each queued entry is a **slot** with a key; the playlist item's URI is `fxm-entr
 | `ack` | — | Takes over a system control's next or previous |
 | `saveSnapshot` | `data` (a string up to 4 Mi characters, or `null`) | Keeps the web app's queue for when it attaches again |
 | `release` | — | Stops and forgets the queue |
+| `getFloatingWidgetStatus`, `requestFloatingWidgetPermission`, `showFloatingWidget`, `hideFloatingWidget`, `setFloatingWidgetLayout` | optional `layout` (`auto`, `horizontal`, `vertical`), `autoShow` | Controls the opt-in floating rider widget overlay over other apps (needs `SYSTEM_ALERT_WINDOW`) |
 | `crashRendererForTesting` | — | Debug builds only: crashes the WebView's renderer (`chrome://crash`) for [check 2](#checks-on-a-device) |
 
 An entry is `{ id, uid, source: { kind?, url, headers?, expiresAt?, ipBound?, network?, fileKey?, loudness? }, metadata: { title, artists, album?, artworkUrl?, durationMs? }, data? }`: an id the web app chooses (`[A-Za-z0-9._:-]{1,100}`), the queue item's uid, an HTTPS URL, and what the notification shows. `kind` is `http` (the default) or `file` (stage 6.4: a `file:` or `content:` URI, see [Slots and sources](#slots-and-sources), with nothing else but its `loudness`); other kinds are refused. `fileKey` (at most 200 characters) names the bytes the URL serves. `loudness` (`trackLufs`, optional `albumLufs`, each from −70 to 6 LUFS) says how loud the audio is; a malformed one is left out, not refused. `data` (at most 16 Ki characters) is the web app's own, opaque here and returned in the session: the web app keeps the entry's stream there, so a recreated page takes the entry over without resolving it again. At most 50 upcoming entries. Malformed messages are rejected with `BAD_REQUEST`; `UNAVAILABLE` means the service could not be bound, `INTERNAL` that the player failed.
@@ -93,6 +95,7 @@ An entry is `{ id, uid, source: { kind?, url, headers?, expiresAt?, ipBound?, ne
 | `command` | `command` (`next`, `previous`) |
 | `network` | `id` (counts the changes), `cellular` |
 | `sleep` | `reason` (`timer`, `end-of-track`): the sleep timer ended, pausing playback if it played (the web app says so only then) |
+| `floatingWidget` | `supported`, `permissionGranted`, `active`, `layout`: the floating rider widget's status changed |
 
 ## Audio effects
 
@@ -123,6 +126,15 @@ The coordinator is plain Kotlin behind a `PlayerPort`, so its tests (`Coordinato
 ## Versions
 
 Media3 1.11.1 (released 2026-09-11; it needs compileSdk 36). Its OkHttp data source is built against OkHttp 4.12; the app resolves fxm-http's 5.4.0, which keeps every method the data source calls (checked against the 5.4.0 classes, see [CLEAN-ROOM.md](CLEAN-ROOM.md)).
+
+## Floating rider widget
+
+An opt-in overlay (`FloatingWidgetController.kt`) for bike riders and navigation users who want song info and large, glove-friendly **Previous**, **Play/Pause** and **Next** controls floating over maps (such as Google Maps).
+
+- **Permission:** requests Android's "Display over other apps" (`SYSTEM_ALERT_WINDOW`) only when the user turns the widget on, never at startup.
+- **Portrait and landscape:** `Auto` renders a horizontal bottom pill in portrait and a vertical right-edge dock in landscape so the map center stays clear. The widget's rotate button and Settings → Playback switch between `Auto`, `Horizontal` and `Vertical` immediately.
+- **Draggable and collapsible:** drag anywhere on the card frame to reposition; normalized coordinates are saved separately per orientation. Minimize collapses it to a 56 dp bubble that snaps to the left or right safe edge.
+- **Works in the background:** bound directly to `PlaybackService` and `Coordinator`, with `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL` so map taps and Back presses go straight through.
 
 ## Checks on a device
 

@@ -17,6 +17,8 @@ export {
   type NativePlaybackPlayer,
 } from './native-engine'
 export {
+  type FloatingWidgetLayout,
+  type FloatingWidgetStatus,
   FXM_PLAYER_ERROR_CODES,
   FXM_PLAYER_MAX_ENTRY_DATA,
   FXM_PLAYER_MAX_UPCOMING,
