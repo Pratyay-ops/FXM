@@ -115,8 +115,12 @@ describe('sleepRequestOf', () => {
 })
 
 describe('the app engine', () => {
-  it('reads googlevideo only with FXM Connect in a browser', () => {
-    const stream = { url: 'https://rr1---sn-x.googlevideo.com/videoplayback?itag=251' }
+  it('reads googlevideo with FXM Connect in a browser and via fxm-media on desktop', () => {
+    const stream = {
+      url: 'https://rr1---sn-x.googlevideo.com/videoplayback?itag=251',
+      protocol: 'progressive' as const,
+      container: 'mp4' as const,
+    }
     expect(isReadableHere(stream)).toBe(false)
     useConnection.setState({
       platform: 'web',
@@ -124,6 +128,8 @@ describe('the app engine', () => {
     })
     expect(isReadableHere(stream)).toBe(true)
     useConnection.setState({ platform: 'desktop' })
+    expect(isReadableHere(stream)).toBe(true)
+    useConnection.setState({ platform: 'android' })
     expect(isReadableHere(stream)).toBe(false)
     expect(isReadableHere({ url: 'https://archive.org/download/item/01.flac' })).toBe(true)
   })

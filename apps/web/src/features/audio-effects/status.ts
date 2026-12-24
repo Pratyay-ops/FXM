@@ -32,7 +32,7 @@ function readableSources(): string {
 /** Why the equalizer can't read the track's audio where FXM runs (`unreadable`). */
 function unreadableNote(context: StatusContext): string {
   if (context.platform === 'desktop') {
-    return `Not available for this track: the desktop app can’t read YouTube audio for the equalizer yet. It works on ${readableSources()}.`
+    return `Not available for this track: on macOS, WebM/Opus audio can’t go through the equalizer (AAC does), nor can streams FXM can’t read. It works on ${readableSources()}.`
   }
   if (context.platform === 'android') {
     return `Not available for this track: the Android app can’t read YouTube audio for the equalizer yet. It works on ${readableSources()}.`

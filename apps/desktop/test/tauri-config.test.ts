@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { HOST_RULES, type HostRule, NATIVE_ORIGINS } from '@fxm/platform'
 import { describe, expect, it } from 'vitest'
+import { decodePublicKey } from '../release/minisign.ts'
 
 // Guards the desktop shell's security-relevant configuration. The files are read as plain
 // text and JSON, so this runs in `make test` without a Rust toolchain.
@@ -8,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 interface TauriConfig {
   productName: string
   identifier: string
+  version: string
   build: {
     beforeDevCommand: string
     devUrl: string
@@ -18,8 +20,14 @@ interface TauriConfig {
     windows: Record<string, unknown>[]
     security: { csp: string; pattern?: unknown }
   }
-  bundle: { useLocalToolsDir?: boolean; icon: string[]; createUpdaterArtifacts?: unknown }
-  plugins?: Record<string, unknown>
+  bundle: {
+    useLocalToolsDir?: boolean
+    icon: string[]
+    createUpdaterArtifacts?: unknown
+    macOS: Record<string, unknown>
+    linux: { deb: { section: string; depends: string[] }; appimage: Record<string, unknown> }
+  }
+  plugins: { http: unknown; updater: Record<string, unknown> & { pubkey: string } }
 }
 
 /** A rule in the shape of the `requestHeaders` option that plugins-workspace PR #3703 proposes. */
@@ -34,9 +42,15 @@ interface RequestHeaderRule {
  * script would replace `window.alert` and `window.confirm` in every page with IPC calls the app
  * doesn't allow, so `confirm()` would return a Promise, which is always truthy.
  */
-const PLUGINS = ['single-instance', 'window-state', 'http', 'opener']
+const PLUGINS = ['single-instance', 'window-state', 'http', 'opener', 'updater']
 
-/** The app's own Rust commands: src/user_hosts.rs, then src/playback.rs and src/environment.rs. */
+/** Where installed apps look for a newer version: latest.json of the latest release. */
+const UPDATE_ENDPOINT = 'https://github.com/Pratyay-ops/FXM/releases/latest/download/latest.json'
+
+/**
+ * The app's own Rust commands: src/user_hosts.rs, then src/playback.rs, src/environment.rs and
+ * src/notices.rs.
+ */
 const COMMANDS = [
   'user_hosts',
   'approve_user_host',
@@ -44,6 +58,7 @@ const COMMANDS = [
   'user_host_fetch',
   'set_now_playing',
   'desktop_environment',
+  'third_party_notices',
 ]
 
 /**
@@ -66,6 +81,13 @@ const CORE_PERMISSIONS = [
  */
 const EVALUATOR_PLUGIN = 'fxm-evaluator'
 const EVALUATOR_COMMANDS = ['open', 'eval', 'close']
+
+/**
+ * The app's other own plugins (stage 7.4): downloads on disk (src/downloads.rs) and the Spotify
+ * login window (src/spotify_login.rs). test/downloads-spotify-contract.test.ts checks their
+ * commands against the bridge.
+ */
+const STAGE_7_4_PLUGINS = ['fxm-downloads', 'fxm-spotify']
 
 /** The scope entry of a host in the platform's host table, which is FXM's network allow-list. */
 const scopeEntry = (rule: HostRule) => `https://${rule.host}${rule.pathPrefix ?? '/'}*`
@@ -191,7 +213,17 @@ describe('tauri.conf.json', () => {
     expect(parseCsp(config.app.security.csp)).toEqual({
       'default-src': ["'self'"],
       'img-src': ["'self'", 'https:', 'data:', 'blob:'],
-      'media-src': ["'self'", 'https:', 'blob:'],
+      // fxm-media: the readable audio path (stage 7.6); fxm-download: plays downloads from the
+      // downloads folder (stage 7.4, src/downloads.rs). Each in its macOS/Linux and Windows forms.
+      'media-src': [
+        "'self'",
+        'https:',
+        'blob:',
+        'fxm-media:',
+        'http://fxm-media.localhost',
+        'fxm-download:',
+        'http://fxm-download.localhost',
+      ],
       'connect-src': ['ipc:', 'http://ipc.localhost', "'self'"],
       // blob: loads the signed YouTube module (stage 1.13) from a URL made of its verified bytes.
       'script-src': ["'self'", "'wasm-unsafe-eval'", 'blob:'],
@@ -210,15 +242,28 @@ describe('tauri.conf.json', () => {
     expect(config.app.security.csp).not.toContain("'unsafe-eval'")
   })
 
-  it('lets <audio> play googlevideo, Internet Archive and Jamendo URLs', () => {
+  it('lets <audio> play googlevideo, Internet Archive and Jamendo URLs, and downloads', () => {
     const media = parseCsp(config.app.security.csp)['media-src'] ?? []
     for (const url of [
       'https://rr3---sn-ab5l6nrz.googlevideo.com/videoplayback?itag=251',
       'https://ia800300.us.archive.org/1/items/x/x.flac',
       'https://prod-1.storage.jamendo.com/?trackid=1&format=flac',
+      'fxm-download://localhost/0b6f9e1c?type=audio%2Fwebm',
+      'http://fxm-download.localhost/0b6f9e1c?type=audio%2Fwebm',
     ]) {
       expect(cspAllows(media, url), url).toBe(true)
     }
+  })
+
+  it('lets <audio> load the readable audio path, but never lets page script fetch from it', () => {
+    // Stage 7.6: googlevideo streams served by Rust under the app's own scheme, with CORS for the
+    // app, so Web Audio can read them (src/media.rs). Elements load it; fetch() can't.
+    const { 'media-src': media = [], 'connect-src': connect = [] } = parseCsp(
+      config.app.security.csp,
+    )
+    expect(media).toEqual(expect.arrayContaining(['fxm-media:', 'http://fxm-media.localhost']))
+    expect(connect).not.toContain('fxm-media:')
+    expect(connect).not.toContain('http://fxm-media.localhost')
   })
 
   it('sends the page’s requests only through Tauri’s IPC, so only Rust reaches the network', () => {
@@ -229,7 +274,8 @@ describe('tauri.conf.json', () => {
 
   it('checks every redirect against the http scope', () => {
     // The plugin's config refuses unknown keys, so a typo here would stop the app at start-up.
-    expect(config.plugins).toEqual({ http: { scopeRedirects: true } })
+    expect(config.plugins.http).toEqual({ scopeRedirects: true })
+    expect(Object.keys(config.plugins).sort()).toEqual(['http', 'updater'])
   })
 
   it('embeds the web build that build:desktop makes with base /', () => {
@@ -258,10 +304,73 @@ describe('tauri.conf.json', () => {
     }
   })
 
-  it('has no updater yet (stage 7.5 adds it)', () => {
-    expect(config.plugins?.updater).toBeUndefined()
+  it('takes its version from its package.json, which every release sets', () => {
+    expect(config.version).toBe('../package.json')
+  })
+})
+
+describe('the updater', () => {
+  const { updater } = config.plugins
+
+  it('looks for updates in latest.json of the latest release on GitHub, over HTTPS only', () => {
+    expect(updater.endpoints).toEqual([UPDATE_ENDPOINT])
+    for (const setting of [
+      'dangerousInsecureTransportProtocol',
+      'dangerousAcceptInvalidCerts',
+      'dangerousAcceptInvalidHostnames',
+      'allowDowngrades',
+    ]) {
+      expect(updater[setting], setting).toBeUndefined()
+    }
+  })
+
+  it('needs each signature to name the version latest.json announces', () => {
+    // So an older, validly signed release can't pass for a newer one.
+    expect(updater.requireSignedVersion).toBe(true)
+  })
+
+  it('installs on Windows with a progress bar, then opens FXM again', () => {
+    expect(updater.windows).toEqual({ installMode: 'passive' })
+  })
+
+  it('carries FXM’s updater key, or the placeholder that stops every release', () => {
+    // As the plugin and the CLI decode it: nothing around the key.
+    expect(updater.pubkey).toBe(updater.pubkey.trim())
+    if (updater.pubkey.startsWith('PLACEHOLDER')) {
+      // Not base64, so `tauri build` fails on it once the updater's files are on
+      // (tauri.release.conf.json), and release.ts check refuses it.
+      expect(() => decodePublicKey(updater.pubkey)).toThrow()
+    } else {
+      expect(decodePublicKey(updater.pubkey).key).toHaveLength(32)
+    }
+  })
+
+  it('makes no updater files in local builds, which then need no key', () => {
+    // The release workflow turns them on with tauri.release.conf.json.
     expect(config.bundle.createUpdaterArtifacts).toBeUndefined()
-    expect(cargoToml).not.toContain('tauri-plugin-updater')
+  })
+})
+
+describe('the bundles', () => {
+  it('sign the macOS app ad hoc, so macOS offers "Open Anyway" instead of calling it damaged', () => {
+    expect(config.bundle.macOS).toEqual({ minimumSystemVersion: '11.0', signingIdentity: '-' })
+  })
+
+  it('make the .deb depend on the GStreamer plugins WebKitGTK plays music with', () => {
+    // Opus and MP3 need base and good, AAC needs libav, and nothing plays without an audio output.
+    expect(config.bundle.linux.deb).toEqual({
+      section: 'sound',
+      depends: [
+        'gstreamer1.0-plugins-base',
+        'gstreamer1.0-plugins-good',
+        'gstreamer1.0-libav',
+        'gstreamer1.0-pulseaudio | gstreamer1.0-alsa',
+      ],
+    })
+  })
+
+  it('give the AppImage GStreamer of its own, since it plays with its own libraries', () => {
+    expect(config.bundle.linux.appimage).toEqual({ bundleMediaFramework: true })
   })
 })
 
@@ -296,11 +405,12 @@ describe('capabilities', () => {
     expect(capability.windows).toBeUndefined()
   })
 
-  it('grants core, opener, the evaluator, the app’s commands and http, and nothing else', () => {
+  it('grants core, opener, the app’s plugins, its commands and http, and nothing else', () => {
     expect(capability.permissions).toEqual([
       ...CORE_PERMISSIONS,
       'opener:default',
       `${EVALUATOR_PLUGIN}:default`,
+      ...STAGE_7_4_PLUGINS.map((plugin) => `${plugin}:default`),
       ...COMMANDS.map((command) => `allow-${command.replaceAll('_', '-')}`),
       { identifier: 'http:default', allow: expect.any(Array) },
     ])
@@ -325,6 +435,15 @@ describe('capabilities', () => {
   it('narrows Last.fm to its station JSON, as the host table does', () => {
     expect(http?.allow).toContainEqual({ url: 'https://www.last.fm/player/station/*' })
     expect(http?.allow).not.toContainEqual({ url: 'https://www.last.fm/*' })
+  })
+
+  it('gives the web app no updater permission: only Rust checks for, downloads and installs updates', () => {
+    const names = capability.permissions.map((permission) =>
+      typeof permission === 'string'
+        ? permission
+        : (permission as { identifier: string }).identifier,
+    )
+    expect(names.filter((name) => name.startsWith('updater:'))).toEqual([])
   })
 
   it('gives the web app no dialog permission: only Rust asks the user', () => {
@@ -443,6 +562,11 @@ describe('Cargo.toml', () => {
     expect(libRs.match(/smoke::listen\(/g)).toHaveLength(1)
   })
 
+  it('builds tauri-plugin-updater without the zip feature, for Tauri 1 bundles only', () => {
+    expect(dependency('tauri-plugin-updater')).toMatch(/\bdefault-features = false\b/)
+    expect(featuresOf('tauri-plugin-updater').sort()).toEqual(['rustls-tls', 'system-proxy'])
+  })
+
   it('includes exactly the plugins of the shell', () => {
     const plugins = [...cargoToml.matchAll(/^tauri-plugin-([a-z-]+) = /gm)].map(([, name]) => name)
     expect(plugins.sort()).toEqual([...PLUGINS].sort())
@@ -469,10 +593,10 @@ describe('src/lib.rs', () => {
     }
   })
 
-  it('registers exactly those plugins and the app’s own evaluator', () => {
+  it('registers exactly those plugins and the app’s own: the evaluator, downloads, Spotify', () => {
     const registered = [...libRs.matchAll(/\.plugin\(\s*(\w+)::/g)].map(([, module]) => module)
     const crates = PLUGINS.map((plugin) => `tauri_plugin_${plugin.replaceAll('-', '_')}`)
-    expect(registered.sort()).toEqual([...crates, 'evaluator'].sort())
+    expect(registered.sort()).toEqual([...crates, 'evaluator', 'downloads', 'spotify_login'].sort())
   })
 
   it('registers the evaluator plugin that build.rs declares, with its commands', () => {

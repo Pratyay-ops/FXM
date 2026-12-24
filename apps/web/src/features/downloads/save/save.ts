@@ -4,9 +4,11 @@
  * original for offline playback; only the saved copy is converted.
  *
  * Two pieces can be replaced: the converter (the worker running FXM's ffmpeg core) and the
- * device saver (the browser's file picker or downloads). The desktop app (stage 7.4) and the
- * Android app (6.4) set their own saver with {@link setDeviceSaver}, so a saved file goes
- * through a native dialog or into the device's music library.
+ * device saver (the browser's file picker or downloads). The desktop app (stage 7.4) registers
+ * `createDesktopDeviceSaver()` with {@link setDeviceSaver}, so saved files go into its downloads
+ * folder without a dialog. The Android app does not set one yet: its WebView drops downloads,
+ * so until it has its own, its track lists don't offer Save to device (`useSaveMenuItem` in
+ * `../menu.ts`) and offer "Save to Music folder" instead.
  *
  * @module
  */

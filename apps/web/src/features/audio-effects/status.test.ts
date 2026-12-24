@@ -40,7 +40,7 @@ describe('equalizerNote', () => {
       platform: 'desktop',
       capabilities: { youtube: 'full', mediaBytes: true },
     } as const
-    expect(equalizerNote(UNAVAILABLE, desktop)).toMatch(/desktop app/)
+    expect(equalizerNote(UNAVAILABLE, desktop)).toMatch(/macOS, WebM\/Opus/)
     const android = {
       platform: 'android',
       capabilities: { youtube: 'full', mediaBytes: true },

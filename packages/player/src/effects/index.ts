@@ -10,6 +10,7 @@ export {
   checkMediaRead,
   isLocalMediaUrl,
   isMediaReadable,
+  isReadableMediaUrl,
   MEDIA_READ_TIMEOUT_MS,
   type MediaReadabilityContext,
   type MediaReadCheck,

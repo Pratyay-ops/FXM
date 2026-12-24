@@ -15,6 +15,26 @@ export interface MediaReadabilityContext {
   readonly platform: Platform
   /** What the platform reaches; `mediaBytes` says whether FXM Connect reads googlevideo. */
   readonly capabilities: Pick<NetworkCapabilities, 'mediaBytes'>
+  /** The desktop OS, when known: on macOS, WebKit plays WebM past Web Audio (bug 276813). */
+  readonly os?: 'macos' | 'windows' | 'linux'
+}
+
+/** The desktop shell's readable media scheme: `fxm-media://localhost/…`, `http://fxm-media.localhost/…` on Windows. */
+const MEDIA_SCHEME = 'fxm-media'
+
+/**
+ * Whether `url` is one of the desktop shell's readable media URLs (`fxm-media:` scheme), in
+ * either the POSIX or Windows form. Kept here so `@fxm/player` does not depend on `@fxm/desktop`.
+ */
+export function isReadableMediaUrl(url: string): boolean {
+  if (!URL.canParse(url)) return false
+  const parsed = new URL(url)
+  if (parsed.port !== '' || parsed.username !== '' || parsed.password !== '') return false
+  const ownForm = parsed.protocol === `${MEDIA_SCHEME}:` && parsed.hostname === 'localhost'
+  const windowsForm =
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    parsed.hostname === `${MEDIA_SCHEME}.localhost`
+  return ownForm || windowsForm
 }
 
 /** The page's own origin, or `undefined` outside a page. */
@@ -57,21 +77,24 @@ function corsMediaHost(host: string): boolean {
 /**
  * Whether the page can read the bytes of `stream` through a `crossorigin` media element:
  *
- * - its own `blob:`, `data:` and same-origin URLs, on every platform;
+ * - its own `blob:`, `data:` and same-origin URLs, and the desktop shell's `fxm-media:` URLs
+ *   ({@link isReadableMediaUrl}), on every platform;
  * - Internet Archive and Jamendo, which send CORS headers to any page;
- * - googlevideo only in a browser with FXM Connect (`platform` `web` with `mediaBytes`), whose
- *   rules add CORS for the FXM origin. Not in the Lite tier or without FXM Connect, and not in the
- *   desktop app, whose webview loads googlevideo without CORS (it reads bytes through Rust only,
- *   until stage 7.6 gives the equalizer a readable path), nor in the Android app's WebView;
+ * - googlevideo in a browser with FXM Connect (`platform` `web` with `mediaBytes`), whose rules
+ *   add CORS for the FXM origin, and in the desktop app (`platform` `desktop` with `mediaBytes`),
+ *   which routes progressive `/videoplayback` URLs through stage 7.6's `fxm-media:` scheme —
+ *   except WebM when `os` is `macos`, where WebKit plays WebM past Web Audio (bug 276813). Not in
+ *   the Lite tier or without FXM Connect, nor in the Android app's WebView;
  * - nothing else: an unknown host (a plugin's, a user's Invidious instance) is assumed opaque.
  */
 export function isMediaReadable(
-  stream: Pick<StreamOption, 'url'>,
+  stream: Pick<StreamOption, 'url'> & Partial<Pick<StreamOption, 'protocol' | 'container'>>,
   context: MediaReadabilityContext,
   origin = pageOrigin(),
 ): boolean {
   const { url } = stream
-  if (isLocalMediaUrl(url, origin)) return true
+  if (isLocalMediaUrl(url, origin) || isReadableMediaUrl(url)) return true
+  if (context.os === 'macos' && stream.container === 'webm') return false
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -83,7 +106,16 @@ export function isMediaReadable(
   }
   const host = parsed.hostname.toLowerCase()
   if (host.endsWith('.googlevideo.com')) {
-    return context.platform === 'web' && context.capabilities.mediaBytes
+    if (!context.capabilities.mediaBytes) return false
+    if (context.platform === 'web') return true
+    if (context.platform === 'desktop') {
+      return (
+        parsed.port === '' &&
+        parsed.pathname === '/videoplayback' &&
+        (stream.protocol === undefined || stream.protocol === 'progressive')
+      )
+    }
+    return false
   }
   return corsMediaHost(host)
 }

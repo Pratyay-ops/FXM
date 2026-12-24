@@ -13,12 +13,15 @@
     "core:window:default",
     "opener:default",
     "fxm-evaluator:default",
+    "fxm-downloads:default",
+    "fxm-spotify:default",
     "allow-user-hosts",
     "allow-approve-user-host",
     "allow-revoke-user-host",
     "allow-user-host-fetch",
     "allow-set-now-playing",
     "allow-desktop-environment",
+    "allow-third-party-notices",
     {
       "identifier": "http:default",
       "allow": [

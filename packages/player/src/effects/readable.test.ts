@@ -3,6 +3,7 @@ import {
   checkMediaRead,
   isLocalMediaUrl,
   isMediaReadable,
+  isReadableMediaUrl,
   type MediaReadabilityContext,
 } from './readable'
 
@@ -35,14 +36,75 @@ describe('isLocalMediaUrl', () => {
   })
 })
 
+describe('isReadableMediaUrl', () => {
+  it('accepts POSIX and Windows fxm-media scheme URLs', () => {
+    expect(
+      isReadableMediaUrl('fxm-media://localhost/https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback'),
+    ).toBe(true)
+    expect(
+      isReadableMediaUrl(
+        'http://fxm-media.localhost/https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback',
+      ),
+    ).toBe(true)
+    expect(
+      isReadableMediaUrl(
+        'https://fxm-media.localhost/https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback',
+      ),
+    ).toBe(true)
+  })
+
+  it('refuses other schemes, hosts, ports and credentials', () => {
+    expect(isReadableMediaUrl('fxm-media://otherhost/x')).toBe(false)
+    expect(isReadableMediaUrl('fxm-media://localhost:8080/x')).toBe(false)
+    expect(isReadableMediaUrl('http://user:pw@fxm-media.localhost/x')).toBe(false)
+    expect(isReadableMediaUrl('https://example.com/x')).toBe(false)
+    expect(isReadableMediaUrl('not-a-url')).toBe(false)
+  })
+})
+
 describe('isMediaReadable', () => {
   const googlevideo = 'https://rr1---sn-x.googlevideo.com/videoplayback?itag=251'
 
-  it('reads googlevideo only through FXM Connect in a browser', () => {
+  it('reads googlevideo through FXM Connect in a browser and via fxm-media on desktop', () => {
     expect(readable(googlevideo, CONNECT)).toBe(true)
     expect(readable(googlevideo, LITE)).toBe(false)
-    expect(readable(googlevideo, DESKTOP)).toBe(false)
+    expect(readable(googlevideo, DESKTOP)).toBe(true)
+    expect(isMediaReadable({ url: googlevideo, protocol: 'progressive' }, DESKTOP, ORIGIN)).toBe(
+      true,
+    )
+    expect(isMediaReadable({ url: googlevideo, protocol: 'hls' }, DESKTOP, ORIGIN)).toBe(false)
+    expect(
+      isMediaReadable(
+        { url: 'https://rr1---sn-x.googlevideo.com/other?itag=251', protocol: 'progressive' },
+        DESKTOP,
+        ORIGIN,
+      ),
+    ).toBe(false)
+    expect(
+      isMediaReadable(
+        { url: googlevideo, protocol: 'progressive', container: 'webm' },
+        { ...DESKTOP, os: 'macos' },
+        ORIGIN,
+      ),
+    ).toBe(false)
+    expect(
+      isMediaReadable(
+        { url: googlevideo, protocol: 'progressive', container: 'mp4' },
+        { ...DESKTOP, os: 'macos' },
+        ORIGIN,
+      ),
+    ).toBe(true)
+    expect(
+      readable(googlevideo, { platform: 'desktop', capabilities: { mediaBytes: false } }),
+    ).toBe(false)
     expect(readable(googlevideo, ANDROID)).toBe(false)
+  })
+
+  it('reads fxm-media URLs on every platform', () => {
+    const wrapped = 'fxm-media://localhost/https%3A%2F%2Frr1---sn-x.googlevideo.com%2Fvideoplayback'
+    expect(readable(wrapped, DESKTOP)).toBe(true)
+    expect(readable(wrapped, LITE)).toBe(true)
+    expect(readable('http://fxm-media.localhost/x', DESKTOP)).toBe(true)
   })
 
   it('reads Internet Archive and Jamendo everywhere', () => {

@@ -2,10 +2,14 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   MEDIA_ACTIONS,
+  MEDIA_SCHEME,
+  NOTICES_COMMAND,
   PLAYBACK_LOCK,
   PLAYBACK_STATES,
   SHELL_COMMANDS,
   SHELL_EVENTS,
+  STREAM_DOMAIN,
+  STREAM_PATH,
 } from '../bridge'
 
 // Keeps the bridge (bridge/) in step with the desktop shell's Rust side (src-tauri/src/), whose
@@ -63,6 +67,24 @@ describe('the bridge and the shell agree on', () => {
     expect(commandArguments(environment, SHELL_COMMANDS.environment)).toEqual([])
   })
 
+  it('the command that reads the third-party notices, which takes no arguments', () => {
+    const notices = rust('notices.rs')
+    const signature = new RegExp(
+      String.raw`pub async fn ${NOTICES_COMMAND}<R: Runtime>\(app: AppHandle<R>\) -> Result<String, String>`,
+    )
+    expect(notices).toMatch(signature)
+  })
+
+  it('the file the release bundles, which the command reads from the resources', () => {
+    const releaseConfig = JSON.parse(read('../src-tauri/tauri.release.conf.json')) as {
+      bundle: { resources: Record<string, string> }
+    }
+    expect(Object.values(releaseConfig.bundle.resources)).toEqual([
+      rustConst(rust('notices.rs'), 'NOTICES_FILE'),
+    ])
+    expect(rust('notices.rs')).toContain('.resolve(NOTICES_FILE, BaseDirectory::Resource)')
+  })
+
   it('the fields of what plays, which Rust reads in camelCase and nothing more', () => {
     const playback = rust('playback.rs')
     expect(playback).toMatch(
@@ -110,6 +132,16 @@ describe('src/lib.rs', () => {
     )
   })
 
+  it('keeps the smoke build on macOS out of the way: no focus taken, no Dock icon', () => {
+    // It runs unattended, often while someone works at the Mac (stage 7.6).
+    expect(lib).toMatch(
+      /#\[cfg\(all\(target_os = "macos", feature = "smoke"\)\)\]\s*let builder = builder\.activate_ignoring_other_apps\(false\);/,
+    )
+    expect(lib).toMatch(
+      /#\[cfg\(all\(target_os = "macos", feature = "smoke"\)\)\]\s*app\.set_activation_policy\(tauri::ActivationPolicy::Accessory\);/,
+    )
+  })
+
   it('handles the close button and the Dock icon in src/window.rs', () => {
     expect(lib).toMatch(/\.on_window_event\(window::on_window_event\)/)
     expect(lib).toMatch(/\.run\(\|app, event\| window::on_run_event\(app, &event\)\)/)
@@ -125,6 +157,32 @@ describe('src/lib.rs', () => {
 
   it('watches the network for the stream lifecycle', () => {
     expect(lib).toMatch(/network::watch\(app\.handle\(\)\.clone\(\)\)/)
+  })
+
+  it('serves the readable audio path on the scheme the bridge builds URLs for', () => {
+    expect(lib).toMatch(
+      /\.register_asynchronous_uri_scheme_protocol\(\s*media::SCHEME,\s*media::handler\(media::MediaProxy::new\(media::MediaPolicy::default\(\)\)\),?\s*\)/,
+    )
+  })
+})
+
+describe('the readable audio path (stage 7.6)', () => {
+  const media = rust('media.rs')
+
+  it('has one scheme on both sides', () => {
+    expect(rustConst(media, 'SCHEME')).toBe(MEDIA_SCHEME)
+    expect(rustConst(media, 'WINDOWS_HOST')).toBe(`${MEDIA_SCHEME}.localhost`)
+  })
+
+  it('serves the stream URLs the bridge sends it, and only those', () => {
+    expect(rustConst(media, 'STREAM_DOMAIN')).toBe(STREAM_DOMAIN)
+    expect(rustConst(media, 'STREAM_PATH')).toBe(STREAM_PATH)
+  })
+
+  it('answers the main window’s own webview only', () => {
+    expect(media).toMatch(
+      /pub fn serves_webview\(label: &str\) -> bool \{\s*label == crate::MAIN_WINDOW\s*\}/,
+    )
   })
 })
 

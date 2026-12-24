@@ -227,6 +227,32 @@ describe('DirectAudioEngine: routing through Web Audio', () => {
     expect(events).toContain('error')
   })
 
+  it('rewrites only routed element URLs via resolveMediaUrl while keeping recovery on original URL', async () => {
+    const { engine, plainA, routedA, events, statuses } = setup({
+      resolveMediaUrl: (stream) => `fxm-media://localhost/${encodeURIComponent(stream.url)}`,
+    })
+    engine.setEffects(EQ_ON)
+    await engine.load(source('a'))
+    expect(routedA.getAttribute('src')).toBe(
+      `fxm-media://localhost/${encodeURIComponent('https://media.test/a')}`,
+    )
+    expect(plainA.hasAttribute('src')).toBe(false)
+
+    // Preload hit and error recovery still key on the original stream.url.
+    vi.spyOn(routedA, 'play').mockResolvedValue()
+    await engine.play()
+    failWith(routedA, 4)
+    expect(events).not.toContain('error')
+    expect(plainA.getAttribute('src')).toBe('https://media.test/a')
+    expect(statuses.at(-1)).toMatchObject({
+      equalizer: 'unavailable',
+      equalizerReason: 'read-failed',
+    })
+    await engine.load(source('a'))
+    expect(plainA.getAttribute('src')).toBe('https://media.test/a')
+    expect(routedA.hasAttribute('src')).toBe(false)
+  })
+
   it('moves the playing stream onto the equalizer when it is switched on', async () => {
     const { engine, plainA, routedA, statuses } = setup()
     engine.setEffects(EQ_OFF)
