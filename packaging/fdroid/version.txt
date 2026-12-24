@@ -1,4 +1,4 @@
 # FXM’s Android version, for F-Droid’s update check (UpdateCheckData in its recipe,
 # packaging/fdroid/README.md). scripts/release-version.sh sets it with every other version.
-versionName=0.3.0
-versionCode=3000
+versionName=0.4.0
+versionCode=4000

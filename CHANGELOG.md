@@ -2,6 +2,21 @@
 
 All notable changes to FXM, newest release first. `make release-pr` generates this file from the Conventional Commits with [git-cliff](https://git-cliff.org) when it prepares a release, so don't edit it by hand: the configuration is in `cliff.toml`.
 
+## [0.4.0](https://github.com/Pratyay-ops/FXM/compare/v0.3.0...v0.4.0) - 2026-12-24
+
+### Features
+
+- **mobile:** Add floating rider widget for portrait and landscape ([3db54db](https://github.com/Pratyay-ops/FXM/commit/3db54dbba0fd85eac6d6b4cdb35032ccd90aa4b2))
+
+### Bug fixes
+
+- **sources:** Rotate YouTube visitorData when all stream rungs are capped ([dd6627d](https://github.com/Pratyay-ops/FXM/commit/dd6627dab3125515a8d587ea520e55a64d9c9301))
+- **mobile:** Make floating rider widget compact, responsive, and fix permission dialog ([60e553d](https://github.com/Pratyay-ops/FXM/commit/60e553d1db37a10be98e038dd4a15eccfab7341c))
+
+### Documentation
+
+- **release:** Add v0.4.0 release summary ([3b4beb6](https://github.com/Pratyay-ops/FXM/commit/3b4beb6a82d7b3d628ef95e1f78c8e17d5f040a6))
+
 ## [0.3.0](https://github.com/Pratyay-ops/FXM/compare/v0.2.1...v0.3.0) - 2026-12-24
 
 ### Features
