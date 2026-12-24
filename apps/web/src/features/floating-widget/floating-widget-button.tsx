@@ -54,17 +54,14 @@ export function FloatingWidgetButton() {
   const active = useFloatingWidgetStore((state) => state.active)
   if (!supported) return null
   return (
-    <>
-      <IconButton
-        label={active ? 'Close floating widget' : 'Floating widget'}
-        icon={<PictureInPicture2 />}
-        size="sm"
-        pressed={active}
-        dot
-        onClick={() => void toggleFloatingWidget()}
-      />
-      <FloatingPermissionDialog />
-    </>
+    <IconButton
+      label={active ? 'Close floating widget' : 'Floating widget'}
+      icon={<PictureInPicture2 />}
+      size="sm"
+      pressed={active}
+      dot
+      onClick={() => void toggleFloatingWidget()}
+    />
   )
 }
 
@@ -74,23 +71,20 @@ export function FloatingWidgetShortcut() {
   const active = useFloatingWidgetStore((state) => state.active)
   if (!supported) return null
   return (
-    <>
-      <button
-        type="button"
-        aria-pressed={active}
-        className={buttonClasses({ variant: 'ghost', className: 'relative px-3' })}
-        onClick={() => void toggleFloatingWidget()}
-      >
-        <PictureInPicture2 aria-hidden="true" />
-        Float
-        {active && (
-          <span
-            aria-hidden="true"
-            className="absolute top-2 right-2 size-1.5 rounded-full bg-accent"
-          />
-        )}
-      </button>
-      <FloatingPermissionDialog />
-    </>
+    <button
+      type="button"
+      aria-pressed={active}
+      className={buttonClasses({ variant: 'ghost', className: 'relative px-3' })}
+      onClick={() => void toggleFloatingWidget()}
+    >
+      <PictureInPicture2 aria-hidden="true" />
+      Float
+      {active && (
+        <span
+          aria-hidden="true"
+          className="absolute top-2 right-2 size-1.5 rounded-full bg-accent"
+        />
+      )}
+    </button>
   )
 }

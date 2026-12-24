@@ -5,6 +5,7 @@ import { AppUpdateToast } from '../../features/app-update/app-update-toast'
 import { SoundDialogHost } from '../../features/audio-effects/sound-dialog-host'
 import { ConnectNotice } from '../../features/connect/connect-notice'
 import { DownloadDialogHost } from '../../features/downloads/save/download-dialog-host'
+import { FloatingPermissionDialog } from '../../features/floating-widget/floating-widget-button'
 import { useCurrentItem } from '../../features/now-playing/playback'
 import { PlaybackAnnouncer } from '../../features/now-playing/playback-problem'
 import { MiniPlayer, PlayerBar } from '../../features/player/player-bar'
@@ -103,6 +104,7 @@ export function AppLayout() {
       {/* The Android app's offer of a new version, in the same place (stage 6.6). */}
       <AppUpdateToast fullScreen={fullScreen} />
       <ShareDialogHost />
+      <FloatingPermissionDialog />
       <ScrollRestoration />
     </>
   )

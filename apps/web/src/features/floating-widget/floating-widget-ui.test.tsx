@@ -2,7 +2,11 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsSection } from '../settings/settings-layout'
-import { FloatingWidgetButton, FloatingWidgetShortcut } from './floating-widget-button'
+import {
+  FloatingPermissionDialog,
+  FloatingWidgetButton,
+  FloatingWidgetShortcut,
+} from './floating-widget-button'
 import { FloatingWidgetSetting } from './floating-widget-setting'
 import { useFloatingWidgetStore } from './store'
 
@@ -116,7 +120,7 @@ describe('floating widget UI', () => {
       needsPermissionPrompt: true,
     })
 
-    render(<FloatingWidgetButton />)
+    render(<FloatingPermissionDialog />)
     expect(screen.getByRole('dialog', { name: 'Allow floating widget' })).toHaveTextContent(
       'Display over other apps',
     )

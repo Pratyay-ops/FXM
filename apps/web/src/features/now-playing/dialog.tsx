@@ -67,7 +67,7 @@ export function Dialog({
       aria-describedby={description === undefined ? undefined : descriptionId}
       onClose={onClose}
       className={cn(
-        'm-auto max-h-[85dvh] w-[min(34rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-2xl border border-border bg-surface p-0 text-text shadow-xl backdrop:bg-black/60 open:flex open:flex-col max-md:mb-0 max-md:w-full max-md:rounded-b-none max-md:pb-safe',
+        'm-auto max-h-[85dvh] w-[min(34rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-2xl border border-border bg-surface p-0 text-text shadow-xl backdrop:bg-black/60 open:flex open:flex-col max-md:inset-x-0 max-md:mx-0 max-md:mb-0 max-md:w-full max-md:max-w-full max-md:rounded-b-none max-md:pb-safe',
         className,
       )}
     >

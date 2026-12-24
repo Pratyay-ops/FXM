@@ -190,6 +190,7 @@ class Coordinator(
     requested.keys.retainAll(slots.map { it.entry.id }.toSet())
     onControlsChanged()
     checkFreshness()
+    onOverlayStateChanged(overlayState())
   }
 
   fun play() {
@@ -353,6 +354,32 @@ class Coordinator(
 
   /** The notification, lock screen, a headset or Bluetooth asked for the previous entry. */
   fun onSystemPrevious() = systemCommand(SystemCommand.PREVIOUS)
+
+  /**
+   * Instant skip for the floating rider widget: skips straight to the next queued slot in ExoPlayer
+   * without waiting for a backgrounded WebView, falling back to [onSystemNext] at the queue tail.
+   */
+  fun widgetNext() {
+    if (port.currentIndex >= 0 && port.currentIndex + 1 < slots.size) {
+      webAppActed()
+      skipForward()
+    } else {
+      onSystemNext()
+    }
+  }
+
+  /**
+   * Instant previous/restart for the floating rider widget: restarts immediately when past 3 s,
+   * otherwise delegates to [onSystemPrevious].
+   */
+  fun widgetPrevious() {
+    if (port.currentIndex >= 0 && port.positionMs > WIDGET_RESTART_THRESHOLD_MS) {
+      webAppActed()
+      restartCurrent()
+    } else {
+      onSystemPrevious()
+    }
+  }
 
   /** The device moved to another network: IP-bound URLs resolved before may now fail. */
   fun onNetworkChanged(cellular: Boolean) {
@@ -590,5 +617,6 @@ class Coordinator(
     /** The speeds the web app offers (`MIN_PLAYBACK_RATE`, `MAX_PLAYBACK_RATE`). */
     const val MIN_SPEED = 0.5f
     const val MAX_SPEED = 2f
+    const val WIDGET_RESTART_THRESHOLD_MS = 3_000L
   }
 }

@@ -464,4 +464,27 @@ class CoordinatorTest {
     assertFalse(updates.last().hasTrack)
     assertEquals("", updates.last().title)
   }
+
+  @Test
+  fun `widgetNext skips immediately when an upcoming slot is queued`() {
+    start(testEntry("b"))
+    coordinator.widgetNext()
+    assertEquals(listOf("seek 1 0", "removeBefore 1"), port.ops)
+    assertEquals(Event.Transition("a", "b", TransitionReason.SKIP), link.notices.last())
+  }
+
+  @Test
+  fun `widgetPrevious restarts immediately past 3 seconds and delegates near the start`() {
+    start(testEntry("b"))
+    port.position = 5_000
+    coordinator.widgetPrevious()
+    assertEquals(listOf("seek 0 0"), port.ops)
+    assertEquals(emptyList<Event>(), link.notices)
+
+    port.ops.clear()
+    port.position = 1_000
+    coordinator.widgetPrevious()
+    assertEquals(emptyList<String>(), port.ops)
+    assertEquals(listOf(Event.Command(SystemCommand.PREVIOUS)), link.notices)
+  }
 }

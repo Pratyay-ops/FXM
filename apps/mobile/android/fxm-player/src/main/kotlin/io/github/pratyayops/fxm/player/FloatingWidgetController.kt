@@ -4,11 +4,13 @@ import android.annotation.SuppressLint
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.provider.Settings
 import android.text.TextUtils
@@ -27,8 +29,8 @@ import android.widget.TextView
 
 /**
  * Native Android floating rider widget attached directly to [PlaybackService] and [Coordinator].
- * Draws over navigation apps (such as Google Maps) with glove-friendly Previous, Play/Pause and
- * Next controls, supports both portrait (horizontal pill) and landscape (vertical side dock)
+ * Draws over navigation apps (such as Google Maps) with compact, easy-to-hit Previous, Play/Pause
+ * and Next controls, supports both portrait (horizontal pill) and landscape (vertical side dock)
  * modes with manual switching, persists draggable positions separately per orientation, and
  * collapses into an edge-snapping bubble.
  *
@@ -43,7 +45,7 @@ class FloatingWidgetController(
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
-  private var rootView: FrameLayout? = null
+  private var rootView: DragFrameLayout? = null
   private var layoutParams: WindowManager.LayoutParams? = null
   private var titleView: TextView? = null
   private var artistView: TextView? = null
@@ -203,18 +205,33 @@ class FloatingWidgetController(
     }
 
   private fun rebuildAndPosition() {
+    // Remove the old overlay BEFORE creating the new view so newly assigned view references stay
+    // intact for bindState() and subsequent updateState() calls.
+    removeView()
+
     val bounds = currentBounds()
     val margin = dp(EDGE_MARGIN_DP)
     val orientation = currentOrientation()
     val layout = resolvedLayout()
-    val view = if (collapsed) buildBubbleView() else buildExpandedView(layout)
+    val isBubble = collapsed
+    val windowWidthPx =
+      when {
+        isBubble -> dp(BUBBLE_SIZE_DP)
+        layout == ResolvedWidgetLayout.HORIZONTAL -> dp(HORIZONTAL_WIDTH_DP)
+        else -> dp(VERTICAL_WIDTH_DP)
+      }
+    val windowHeightPx =
+      if (isBubble) dp(BUBBLE_SIZE_DP) else WindowManager.LayoutParams.WRAP_CONTENT
 
-    val (targetW, targetH) = measureOverlay(view, collapsed, layout)
-    val saved = loadNormalizedPosition(orientation, collapsed)
+    val view = if (isBubble) buildBubbleView() else buildExpandedView(layout, windowWidthPx)
+    bindState()
+
+    val (targetW, targetH) = measureOverlay(view, isBubble, layout, windowWidthPx)
+    val saved = loadNormalizedPosition(orientation, isBubble)
     val position =
       if (saved != null) {
         val restored = FloatingWidgetLayout.fromNormalized(saved, targetW, targetH, bounds, margin)
-        if (collapsed) FloatingWidgetLayout.snapToEdge(restored, targetW, targetH, bounds, margin)
+        if (isBubble) FloatingWidgetLayout.snapToEdge(restored, targetW, targetH, bounds, margin)
         else restored
       } else {
         FloatingWidgetLayout.defaultPosition(layout, targetW, targetH, bounds, margin)
@@ -222,8 +239,8 @@ class FloatingWidgetController(
 
     val params =
       WindowManager.LayoutParams(
-        WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.WRAP_CONTENT,
+        windowWidthPx,
+        windowHeightPx,
         overlayWindowType(),
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
           WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -235,23 +252,21 @@ class FloatingWidgetController(
         y = position.y
       }
 
-    removeView()
     rootView = view
     layoutParams = params
-    bindState()
     try {
       windowManager.addView(view, params)
       active = true
     } catch (_: RuntimeException) {
-      rootView = null
-      layoutParams = null
-      active = false
+      removeView()
     }
   }
 
   private fun removeView() {
-    val existing = rootView ?: return
-    runCatching { windowManager.removeView(existing) }
+    val existing = rootView
+    if (existing != null) {
+      runCatching { windowManager.removeView(existing) }
+    }
     rootView = null
     layoutParams = null
     titleView = null
@@ -267,17 +282,16 @@ class FloatingWidgetController(
     view: View,
     isBubble: Boolean,
     layout: ResolvedWidgetLayout,
+    exactWidthPx: Int,
   ): Pair<Int, Int> {
-    if (isBubble) return dp(BUBBLE_SIZE_DP) to dp(BUBBLE_SIZE_DP)
+    if (isBubble) return exactWidthPx to exactWidthPx
     view.measure(
-      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+      View.MeasureSpec.makeMeasureSpec(exactWidthPx, View.MeasureSpec.EXACTLY),
       View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
     )
-    val fallbackW = if (layout == ResolvedWidgetLayout.HORIZONTAL) dp(HORIZONTAL_WIDTH_DP) else dp(VERTICAL_WIDTH_DP)
-    val fallbackH = if (layout == ResolvedWidgetLayout.HORIZONTAL) dp(122) else dp(276)
-    val w = if (view.measuredWidth > 0) view.measuredWidth else fallbackW
+    val fallbackH = if (layout == ResolvedWidgetLayout.HORIZONTAL) dp(88) else dp(196)
     val h = if (view.measuredHeight > 0) view.measuredHeight else fallbackH
-    return w to h
+    return exactWidthPx to h
   }
 
   private fun bindState() {
@@ -296,34 +310,42 @@ class FloatingWidgetController(
     }
     prevButton?.apply {
       isEnabled = state.canSkipBack
-      alpha = if (state.canSkipBack) 1f else 0.45f
+      alpha = if (state.canSkipBack) 1f else 0.4f
     }
     nextButton?.apply {
       isEnabled = state.canSkipForward
-      alpha = if (state.canSkipForward) 1f else 0.45f
+      alpha = if (state.canSkipForward) 1f else 0.4f
     }
     bubbleDot?.background =
-      circleDrawable(if (state.playing) COLOR_ACCENT else COLOR_MUTED, strokeColor = COLOR_CARD_BG, strokeDp = 2)
+      circleDrawable(
+        if (state.playing) COLOR_ACCENT else COLOR_MUTED,
+        strokeColor = COLOR_CARD_BG,
+        strokeDp = 2,
+      )
   }
 
-  private fun buildExpandedView(layout: ResolvedWidgetLayout): FrameLayout {
+  private fun buildExpandedView(layout: ResolvedWidgetLayout, exactWidthPx: Int): DragFrameLayout {
     val container =
-      FrameLayout(context).apply {
+      DragFrameLayout(context, isBubble = false).apply {
+        layoutParams =
+          FrameLayout.LayoutParams(exactWidthPx, FrameLayout.LayoutParams.WRAP_CONTENT)
         background =
           GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20).toFloat()
+            cornerRadius = dp(16).toFloat()
             setColor(COLOR_CARD_BG)
             setStroke(dp(1), COLOR_STROKE)
           }
-        elevation = dp(10).toFloat()
+        elevation = dp(8).toFloat()
       }
 
     val content =
       if (layout == ResolvedWidgetLayout.HORIZONTAL) buildHorizontalContent()
       else buildVerticalContent()
-    container.addView(content)
-    attachDragHandler(container, isBubble = false)
+    container.addView(
+      content,
+      FrameLayout.LayoutParams(exactWidthPx, FrameLayout.LayoutParams.WRAP_CONTENT),
+    )
     return container
   }
 
@@ -331,8 +353,7 @@ class FloatingWidgetController(
     val root =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(14), dp(10), dp(10), dp(12))
-        minimumWidth = dp(HORIZONTAL_WIDTH_DP)
+        setPadding(dp(10), dp(6), dp(8), dp(8))
       }
 
     val header =
@@ -344,15 +365,16 @@ class FloatingWidgetController(
     val textCol =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-          marginEnd = dp(6)
-        }
+        layoutParams =
+          LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(4)
+          }
         setOnClickListener { openFxmApp() }
       }
     titleView =
       TextView(context).apply {
         setTextColor(Color.WHITE)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setTypeface(typeface, Typeface.BOLD)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -360,7 +382,7 @@ class FloatingWidgetController(
     artistView =
       TextView(context).apply {
         setTextColor(COLOR_TEXT_MUTED)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
       }
@@ -368,9 +390,21 @@ class FloatingWidgetController(
     textCol.addView(artistView)
     header.addView(textCol)
 
-    header.addView(utilityButton(R.drawable.fxm_ic_rotate, "Switch layout") { flipLayout() })
-    header.addView(utilityButton(R.drawable.fxm_ic_collapse, "Minimize widget") { collapse() })
-    header.addView(utilityButton(R.drawable.fxm_ic_close, "Close floating widget") { hide() })
+    header.addView(
+      utilityButton(R.drawable.fxm_ic_rotate, "Switch layout", sizeDp = 26, paddingDp = 5) {
+        flipLayout()
+      },
+    )
+    header.addView(
+      utilityButton(R.drawable.fxm_ic_collapse, "Minimize widget", sizeDp = 26, paddingDp = 5) {
+        collapse()
+      },
+    )
+    header.addView(
+      utilityButton(R.drawable.fxm_ic_close, "Close floating widget", sizeDp = 26, paddingDp = 5) {
+        hide()
+      },
+    )
     root.addView(header)
 
     val controls =
@@ -381,26 +415,26 @@ class FloatingWidgetController(
           LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
-          ).apply { topMargin = dp(8) }
+          ).apply { topMargin = dp(6) }
       }
 
     prevButton =
-      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 52, accent = false) {
-        coordinator.onSystemPrevious()
+      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 40, accent = false) {
+        coordinator.widgetPrevious()
       }
     playPauseButton =
-      transportButton(R.drawable.fxm_ic_play, "Play", sizeDp = 56, accent = true) {
+      transportButton(R.drawable.fxm_ic_play, "Play", sizeDp = 44, accent = true) {
         togglePlayPause()
       }.apply {
         layoutParams =
-          LinearLayout.LayoutParams(dp(56), dp(56)).apply {
-            marginStart = dp(18)
-            marginEnd = dp(18)
+          LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            marginStart = dp(14)
+            marginEnd = dp(14)
           }
       }
     nextButton =
-      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 52, accent = false) {
-        coordinator.onSystemNext()
+      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 40, accent = false) {
+        coordinator.widgetNext()
       }
     controls.addView(prevButton)
     controls.addView(playPauseButton)
@@ -415,8 +449,7 @@ class FloatingWidgetController(
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(8), dp(8), dp(8), dp(12))
-        minimumWidth = dp(VERTICAL_WIDTH_DP)
+        setPadding(dp(4), dp(6), dp(4), dp(8))
       }
 
     val topActions =
@@ -424,59 +457,61 @@ class FloatingWidgetController(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
       }
-    topActions.addView(utilityButton(R.drawable.fxm_ic_rotate, "Switch layout", sizeDp = 28) { flipLayout() })
-    topActions.addView(utilityButton(R.drawable.fxm_ic_collapse, "Minimize widget", sizeDp = 28) { collapse() })
-    topActions.addView(utilityButton(R.drawable.fxm_ic_close, "Close floating widget", sizeDp = 28) { hide() })
+    topActions.addView(
+      utilityButton(R.drawable.fxm_ic_rotate, "Switch layout", sizeDp = 20, paddingDp = 3) {
+        flipLayout()
+      },
+    )
+    topActions.addView(
+      utilityButton(R.drawable.fxm_ic_collapse, "Minimize widget", sizeDp = 20, paddingDp = 3) {
+        collapse()
+      },
+    )
+    topActions.addView(
+      utilityButton(R.drawable.fxm_ic_close, "Close floating widget", sizeDp = 20, paddingDp = 3) {
+        hide()
+      },
+    )
     root.addView(topActions)
 
-    val textCol =
-      LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(dp(VERTICAL_WIDTH_DP - 16), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-          topMargin = dp(6)
-          bottomMargin = dp(10)
-        }
-        setOnClickListener { openFxmApp() }
-      }
     titleView =
       TextView(context).apply {
         setTextColor(Color.WHITE)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        setTypeface(typeface, Typeface.BOLD)
-        gravity = Gravity.CENTER
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-      }
-    artistView =
-      TextView(context).apply {
-        setTextColor(COLOR_TEXT_MUTED)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+        setTypeface(typeface, Typeface.BOLD)
         gravity = Gravity.CENTER
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+        layoutParams =
+          LinearLayout.LayoutParams(
+            dp(VERTICAL_WIDTH_DP - 10),
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(6)
+          }
+        setOnClickListener { openFxmApp() }
       }
-    textCol.addView(titleView)
-    textCol.addView(artistView)
-    root.addView(textCol)
+    artistView = null
+    root.addView(titleView)
 
     prevButton =
-      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 52, accent = false) {
-        coordinator.onSystemPrevious()
+      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 40, accent = false) {
+        coordinator.widgetPrevious()
       }
     playPauseButton =
-      transportButton(R.drawable.fxm_ic_play, "Play", sizeDp = 56, accent = true) {
+      transportButton(R.drawable.fxm_ic_play, "Play", sizeDp = 44, accent = true) {
         togglePlayPause()
       }.apply {
         layoutParams =
-          LinearLayout.LayoutParams(dp(56), dp(56)).apply {
-            topMargin = dp(10)
-            bottomMargin = dp(10)
+          LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(6)
           }
       }
     nextButton =
-      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 52, accent = false) {
-        coordinator.onSystemNext()
+      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 40, accent = false) {
+        coordinator.widgetNext()
       }
     root.addView(prevButton)
     root.addView(playPauseButton)
@@ -485,13 +520,20 @@ class FloatingWidgetController(
     return root
   }
 
-  private fun buildBubbleView(): FrameLayout {
+  private fun buildBubbleView(): DragFrameLayout {
     val size = dp(BUBBLE_SIZE_DP)
     val bubble =
-      FrameLayout(context).apply {
+      DragFrameLayout(
+        context,
+        isBubble = true,
+        onBubbleTap = {
+          collapsed = false
+          rebuildAndPosition()
+        },
+      ).apply {
         layoutParams = FrameLayout.LayoutParams(size, size)
-        background = circleDrawable(COLOR_CARD_BG, strokeColor = COLOR_STROKE, strokeDp = 1)
-        elevation = dp(10).toFloat()
+        background = rippleCircle(COLOR_CARD_BG, strokeColor = COLOR_STROKE, strokeDp = 1)
+        elevation = dp(8).toFloat()
         contentDescription = "Expand floating player"
         isClickable = true
       }
@@ -500,44 +542,42 @@ class FloatingWidgetController(
       ImageView(context).apply {
         setImageResource(R.drawable.fxm_notification_icon)
         scaleType = ImageView.ScaleType.FIT_CENTER
-        layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+        layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
       }
     bubble.addView(icon)
 
     val dot =
       View(context).apply {
         layoutParams =
-          FrameLayout.LayoutParams(dp(12), dp(12), Gravity.BOTTOM or Gravity.END).apply {
-            marginEnd = dp(4)
-            bottomMargin = dp(4)
+          FrameLayout.LayoutParams(dp(10), dp(10), Gravity.BOTTOM or Gravity.END).apply {
+            marginEnd = dp(3)
+            bottomMargin = dp(3)
           }
       }
     bubbleDot = dot
     bubble.addView(dot)
 
-    attachDragHandler(bubble, isBubble = true) {
-      collapsed = false
-      rebuildAndPosition()
-    }
     return bubble
   }
 
   private fun utilityButton(
     iconRes: Int,
     description: String,
-    sizeDp: Int = 34,
+    sizeDp: Int,
+    paddingDp: Int,
     onClick: () -> Unit,
   ): ImageButton =
     ImageButton(context).apply {
       setImageResource(iconRes)
       contentDescription = description
       scaleType = ImageView.ScaleType.CENTER_INSIDE
-      setPadding(dp(7), dp(7), dp(7), dp(7))
-      background = circleDrawable(COLOR_UTILITY_BG)
+      setPadding(dp(paddingDp), dp(paddingDp), dp(paddingDp), dp(paddingDp))
+      background = rippleCircle(COLOR_UTILITY_BG)
+      isClickable = true
       layoutParams =
         LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply {
-          marginStart = dp(2)
-          marginEnd = dp(2)
+          marginStart = dp(1)
+          marginEnd = dp(1)
         }
       setOnClickListener { onClick() }
     }
@@ -553,36 +593,72 @@ class FloatingWidgetController(
       setImageResource(iconRes)
       contentDescription = description
       scaleType = ImageView.ScaleType.CENTER_INSIDE
-      setPadding(dp(12), dp(12), dp(12), dp(12))
-      background = circleDrawable(if (accent) COLOR_ACCENT else COLOR_CONTROL_BG)
+      setPadding(dp(9), dp(9), dp(9), dp(9))
+      background = rippleCircle(if (accent) COLOR_ACCENT else COLOR_CONTROL_BG)
+      isClickable = true
       layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
       setOnClickListener { onClick() }
     }
 
-  @SuppressLint("ClickableViewAccessibility")
-  private fun attachDragHandler(view: View, isBubble: Boolean, onTap: (() -> Unit)? = null) {
-    var downRawX = 0f
-    var downRawY = 0f
-    var startX = 0
-    var startY = 0
-    var moved = false
+  /**
+   * Container that lets users drag the floating widget starting from ANY surface (including text
+   * and buttons) while letting normal taps pass cleanly through to child buttons.
+   */
+  private inner class DragFrameLayout(
+    context: Context,
+    private val isBubble: Boolean,
+    private val onBubbleTap: (() -> Unit)? = null,
+  ) : FrameLayout(context) {
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var startX = 0
+    private var startY = 0
+    private var dragging = false
 
-    view.setOnTouchListener { target, event ->
-      val params = layoutParams ?: return@setOnTouchListener false
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+      val params = this@FloatingWidgetController.layoutParams ?: return super.onInterceptTouchEvent(event)
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           downRawX = event.rawX
           downRawY = event.rawY
           startX = params.x
           startY = params.y
-          moved = false
-          true
+          dragging = false
+          return isBubble
         }
         MotionEvent.ACTION_MOVE -> {
-          if (!moved && !FloatingWidgetLayout.isTap(downRawX, downRawY, event.rawX, event.rawY, touchSlop)) {
-            moved = true
+          if (!dragging && !FloatingWidgetLayout.isTap(downRawX, downRawY, event.rawX, event.rawY, touchSlop)) {
+            dragging = true
+            return true
           }
-          if (moved) {
+          return dragging
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          val wasDragging = dragging
+          dragging = false
+          return isBubble || wasDragging
+        }
+      }
+      return false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+      val params = this@FloatingWidgetController.layoutParams ?: return false
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          downRawX = event.rawX
+          downRawY = event.rawY
+          startX = params.x
+          startY = params.y
+          dragging = false
+          return true
+        }
+        MotionEvent.ACTION_MOVE -> {
+          if (!dragging && !FloatingWidgetLayout.isTap(downRawX, downRawY, event.rawX, event.rawY, touchSlop)) {
+            dragging = true
+          }
+          if (dragging) {
             val bounds = currentBounds()
             val clamped =
               FloatingWidgetLayout.clampPosition(
@@ -590,52 +666,52 @@ class FloatingWidgetController(
                   x = startX + (event.rawX - downRawX).toInt(),
                   y = startY + (event.rawY - downRawY).toInt(),
                 ),
-                target.width,
-                target.height,
+                width,
+                height,
                 bounds,
                 dp(EDGE_MARGIN_DP),
               )
             params.x = clamped.x
             params.y = clamped.y
-            runCatching { windowManager.updateViewLayout(target, params) }
+            runCatching { windowManager.updateViewLayout(this, params) }
           }
-          true
+          return true
         }
-        MotionEvent.ACTION_UP -> {
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           val bounds = currentBounds()
           val margin = dp(EDGE_MARGIN_DP)
-          if (moved) {
+          if (dragging) {
             val finalPos =
               if (isBubble) {
                 FloatingWidgetLayout.snapToEdge(
                   WidgetPosition(params.x, params.y),
-                  target.width,
-                  target.height,
+                  width,
+                  height,
                   bounds,
                   margin,
                 )
               } else {
                 FloatingWidgetLayout.clampPosition(
                   WidgetPosition(params.x, params.y),
-                  target.width,
-                  target.height,
+                  width,
+                  height,
                   bounds,
                   margin,
                 )
               }
             params.x = finalPos.x
             params.y = finalPos.y
-            runCatching { windowManager.updateViewLayout(target, params) }
-            val norm =
-              FloatingWidgetLayout.toNormalized(finalPos, target.width, target.height, bounds, margin)
+            runCatching { windowManager.updateViewLayout(this, params) }
+            val norm = FloatingWidgetLayout.toNormalized(finalPos, width, height, bounds, margin)
             saveNormalizedPosition(currentOrientation(), isBubble, norm)
-          } else {
-            onTap?.invoke()
+          } else if (isBubble && event.actionMasked == MotionEvent.ACTION_UP) {
+            onBubbleTap?.invoke()
           }
-          true
+          dragging = false
+          return true
         }
-        else -> false
       }
+      return super.onTouchEvent(event)
     }
   }
 
@@ -663,12 +739,27 @@ class FloatingWidgetController(
     runCatching { context.startActivity(launch) }
   }
 
-  private fun circleDrawable(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, strokeDp: Int = 0): GradientDrawable =
+  private fun circleDrawable(
+    fillColor: Int,
+    strokeColor: Int = Color.TRANSPARENT,
+    strokeDp: Int = 0,
+  ): GradientDrawable =
     GradientDrawable().apply {
       shape = GradientDrawable.OVAL
       setColor(fillColor)
       if (strokeDp > 0) setStroke(dp(strokeDp), strokeColor)
     }
+
+  private fun rippleCircle(
+    fillColor: Int,
+    strokeColor: Int = Color.TRANSPARENT,
+    strokeDp: Int = 0,
+  ): RippleDrawable =
+    RippleDrawable(
+      ColorStateList.valueOf(COLOR_RIPPLE),
+      circleDrawable(fillColor, strokeColor, strokeDp),
+      circleDrawable(Color.WHITE),
+    )
 
   private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
 
@@ -685,7 +776,10 @@ class FloatingWidgetController(
     return "pos_${kind}_$ori"
   }
 
-  private fun loadNormalizedPosition(orientation: ScreenOrientation, isBubble: Boolean): NormalizedPosition? {
+  private fun loadNormalizedPosition(
+    orientation: ScreenOrientation,
+    isBubble: Boolean,
+  ): NormalizedPosition? {
     val key = posKey(orientation, isBubble)
     if (!prefs.contains("${key}_x") || !prefs.contains("${key}_y")) return null
     return NormalizedPosition(prefs.getFloat("${key}_x", 0.5f), prefs.getFloat("${key}_y", 0.5f))
@@ -704,15 +798,16 @@ class FloatingWidgetController(
     private const val PREFS_NAME = "fxm_floating_widget"
     private const val KEY_LAYOUT = "layout"
     private const val EDGE_MARGIN_DP = 10
-    private const val HORIZONTAL_WIDTH_DP = 312
-    private const val VERTICAL_WIDTH_DP = 102
-    private const val BUBBLE_SIZE_DP = 56
+    private const val HORIZONTAL_WIDTH_DP = 232
+    private const val VERTICAL_WIDTH_DP = 76
+    private const val BUBBLE_SIZE_DP = 48
 
     private val COLOR_CARD_BG = Color.parseColor("#EB12121A")
     private val COLOR_STROKE = Color.parseColor("#38FFFFFF")
     private val COLOR_TEXT_MUTED = Color.parseColor("#B4B8C5")
     private val COLOR_CONTROL_BG = Color.parseColor("#2BFFFFFF")
     private val COLOR_UTILITY_BG = Color.parseColor("#1AFFFFFF")
+    private val COLOR_RIPPLE = Color.parseColor("#44FFFFFF")
     private val COLOR_ACCENT = Color.parseColor("#6366F1")
     private val COLOR_MUTED = Color.parseColor("#6B7280")
   }
