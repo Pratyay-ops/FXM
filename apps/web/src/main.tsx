@@ -12,6 +12,7 @@ import {
 } from './app/services/desktop'
 import { wireEqualizerActions } from './features/audio-effects/equalizer-actions'
 import { startConnect } from './features/connect/start'
+import { initFloatingWidget } from './features/floating-widget/controller'
 import { connectAppPolicy, createPendingPolicy } from './features/now-playing/playback-policy'
 import { listenForInstallPrompt } from './features/pwa/install'
 import { registerServiceWorker } from './features/pwa/service-worker'
@@ -37,6 +38,8 @@ async function start(): Promise<void> {
   startSpotifyAccount()
   // "Equalizer" in the track menus opens the Sound dialog (stage 8.1).
   wireEqualizerActions()
+  // Floating rider widget (Android overlay or browser Document Picture-in-Picture).
+  void initFloatingWidget()
 
   // FXM Connect's marker is on the page but it hasn't answered yet: until it does, the pages say
   // they are connecting rather than offering to install it (see app/services/connecting.ts).

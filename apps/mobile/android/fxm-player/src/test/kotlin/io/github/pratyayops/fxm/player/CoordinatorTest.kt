@@ -438,4 +438,30 @@ class CoordinatorTest {
       // The released entry's bytes can no longer be fetched.
     }
   }
+
+  @Test
+  fun `notifies overlay listener as playback loads, plays, pauses, advances and releases`() {
+    val updates = mutableListOf<OverlayTrackState>()
+    coordinator.onOverlayStateChanged = { updates += it }
+    coordinator.attach(link)
+    coordinator.load(testEntry("a"), 0, listOf(testEntry("b")), false, Repeat.OFF)
+    scheduler.runDue()
+    assertEquals("a", updates.last().title)
+    assertTrue(updates.last().hasTrack)
+    assertFalse(updates.last().playing)
+    assertTrue(updates.last().canSkipForward)
+
+    coordinator.play()
+    scheduler.runDue()
+    assertTrue(updates.last().playing)
+
+    coordinator.pause()
+    scheduler.runDue()
+    assertFalse(updates.last().playing)
+
+    coordinator.release()
+    scheduler.runDue()
+    assertFalse(updates.last().hasTrack)
+    assertEquals("", updates.last().title)
+  }
 }

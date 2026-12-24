@@ -70,6 +70,22 @@ class Coordinator(
   /** Called when what the system controls may do changes (see [canSkipForward]). */
   var onControlsChanged: () -> Unit = {}
 
+  /** Called whenever the floating rider widget's displayed track or controls change. */
+  var onOverlayStateChanged: (OverlayTrackState) -> Unit = {}
+
+  /** The track and playback state for the floating rider widget. */
+  fun overlayState(): OverlayTrackState {
+    val entry = currentSlot()?.entry
+    return OverlayTrackState(
+      title = entry?.metadata?.title ?: "",
+      artists = entry?.metadata?.artists?.joinToString(", ") ?: "",
+      playing = port.isPlaying || (port.playWhenReady && port.state == PlaybackState.BUFFERING),
+      hasTrack = entry != null,
+      canSkipBack = canSkipBack,
+      canSkipForward = canSkipForward,
+    )
+  }
+
   /** Whether the web app is attached. */
   val attached: Boolean
     get() = link != null
@@ -434,6 +450,7 @@ class Coordinator(
     scheduler.schedule(0) {
       stateQueued = false
       send(Event.State(state()))
+      onOverlayStateChanged(overlayState())
     }
   }
 

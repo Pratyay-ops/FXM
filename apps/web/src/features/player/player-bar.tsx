@@ -6,6 +6,7 @@ import { cn } from '../../lib/cn'
 import { useAudioEffectsStore } from '../audio-effects/effects-store'
 import { SoundButton } from '../audio-effects/sound-button'
 import { formatRate } from '../audio-effects/status'
+import { FloatingWidgetButton } from '../floating-widget/floating-widget-button'
 import { useCurrentItem, usePlayerState } from '../now-playing/playback'
 import { TrackArtwork } from '../now-playing/track-artwork'
 import { useQueueToggle } from '../queue/use-queue-toggle'
@@ -134,6 +135,7 @@ export function PlayerBar() {
         </div>
 
         <div className="flex min-w-0 items-center justify-end gap-1">
+          <FloatingWidgetButton />
           <SoundButton />
           <QueueButton />
           <VolumeControl />

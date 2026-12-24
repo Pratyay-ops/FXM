@@ -8,6 +8,7 @@ import { PageTitle } from '../../components/ui/page'
 import { type TabItem, TabPanel, Tabs } from '../../components/ui/tabs'
 import { SoundShortcut } from '../audio-effects/sound-button'
 import { DownloadButton } from '../downloads/download-button'
+import { FloatingWidgetShortcut } from '../floating-widget/floating-widget-button'
 import { LyricsPanel } from '../lyrics/lyrics-panel'
 import { LikeButton, PlayerControls, SeekBar } from '../player/controls'
 import { QueuePanel } from '../queue/queue-panel'
@@ -142,6 +143,7 @@ function PanelShortcuts({ onShow }: { onShow: (panel: Panel) => void }) {
     <div className="mt-2 flex justify-between">
       {lyrics}
       <SoundShortcut />
+      <FloatingWidgetShortcut />
       {queue}
     </div>
   )
