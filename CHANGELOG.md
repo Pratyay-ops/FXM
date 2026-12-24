@@ -209,6 +209,7 @@ All notable changes to FXM, newest release first. `make release-pr` generates th
 - **i18n:** Format en-XA passes where Intl writes no Latin letters ([681138f](https://github.com/Pratyay-ops/FXM/commit/681138f716a42172141ce9c3a8662cebd5ed9f93))
 - **i18n:** Measure the runtime again after the review's fixes ([7427a8a](https://github.com/Pratyay-ops/FXM/commit/7427a8a61d48474c572af68ac09ba756039f2cf9))
 - **web:** Complete v0.2.1 download dialog flow in downloads.e2e.ts ([7567767](https://github.com/Pratyay-ops/FXM/commit/756776744be9f0fc7b7c305830133b277f034916))
+- **web:** Raise downloads chunk budget for native download wiring ([2f66d7e](https://github.com/Pratyay-ops/FXM/commit/2f66d7e3312801d46d69819655357033e5b22b95))
 
 ### CI
 
