@@ -83,12 +83,13 @@ const pages: Record<string, MusicLibraryPage> = {
 
 describe('readYouTubeMusicAccount', () => {
   it('normalizes liked music, playlists, albums and followed artists', async () => {
+    const playlistIds: string[] = []
     const snapshot = await readYouTubeMusicAccount('cookie=value-that-is-long-enough', {
       createClient: async () => ({
         music: {
           getLibrary: async () => libraryPage(),
           getPlaylist: async (id: string) => {
-            expect(id).toBe('LM')
+            playlistIds.push(id)
             return {
               items: [track],
               has_continuation: false,
@@ -101,6 +102,7 @@ describe('readYouTubeMusicAccount', () => {
       }),
     })
 
+    expect(playlistIds).toEqual(['LM', 'PLabc123'])
     expect(snapshot.likedTracks).toHaveLength(1)
     expect(snapshot.likedTracks[0]).toMatchObject({
       id: 'ytm:track:dQw4w9WgXcQ',
@@ -112,6 +114,7 @@ describe('readYouTubeMusicAccount', () => {
       artists: [{ id: `ytm:artist:${artistId}`, name: 'Radiohead' }],
     })
     expect(snapshot.playlists[0]?.playlist.id).toBe('ytm:playlist:PLabc123')
+    expect(snapshot.playlists[0]?.tracks).toHaveLength(1)
     expect(snapshot.savedAlbums[0]).toMatchObject({
       id: 'ytm:album:FEmusic_library_privately_owned_release_private-album',
       name: 'Pablo Honey',

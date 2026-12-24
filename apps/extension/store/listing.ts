@@ -83,10 +83,11 @@ export const PERMISSION_JUSTIFICATIONS: Readonly<Record<string, string>> = {
     "YouTube's API (search, video details): the rules set YouTube's Origin and add CORS " +
     'headers, so the FXM web app can read the answers.',
   'https://music.youtube.com/*':
-    "YouTube Music's API (search, song details, radio, and the optional authenticated library " +
-    "read in FXM Connect's background): the rules set YouTube Music's Origin and add CORS headers, " +
-    'so the FXM web app can read its own answers. Account reads require the separate opt-in and ' +
-    'optional cookies permission; cookies stay inside the extension background.',
+    "YouTube Music's API (search, song details, radio for the web app's home feed and autoplay, " +
+    "and the optional authenticated library read in FXM Connect's background): the rules set " +
+    "YouTube Music's Origin and add CORS headers, so the FXM web app can read its own answers. " +
+    'Account reads require the separate opt-in and optional cookies permission; cookies stay ' +
+    'inside the extension background.',
   'https://youtubei.googleapis.com/*':
     "The same YouTube API on Google's API host: the rules set a YouTube Origin and add CORS " +
     'headers.',
@@ -199,9 +200,11 @@ export function amoMetadata(channel: AmoChannel, version: string, commit?: strin
 /** Every field Partner Center asks for, in its order, as text to paste. */
 export function edgeListing(version: string): string {
   const manifest = buildManifest({ browser: 'chromium', version, dev: false })
-  const justifications = [...manifest.permissions, ...manifest.host_permissions].map(
-    (permission) => `- ${permission}: ${PERMISSION_JUSTIFICATIONS[permission] ?? '(missing)'}`,
-  )
+  const justifications = [
+    ...manifest.permissions,
+    ...(manifest.optional_permissions ?? []),
+    ...manifest.host_permissions,
+  ].map((permission) => `- ${permission}: ${PERMISSION_JUSTIFICATIONS[permission] ?? '(missing)'}`)
   return [
     'PROPERTIES',
     `Category: ${EDGE_CATEGORY}`,
