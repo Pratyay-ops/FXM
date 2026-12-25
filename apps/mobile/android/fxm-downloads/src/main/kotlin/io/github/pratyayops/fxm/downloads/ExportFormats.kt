@@ -3,6 +3,9 @@ package io.github.pratyayops.fxm.downloads
 /** How an exported file is named and typed: its extension and MediaStore MIME type. */
 data class ExportFormat(val extension: String, val mimeType: String)
 
+/** A sanitized Music/FXM display name and its normalized MediaStore format. */
+data class SaveFileSpec(val displayName: String, val format: ExportFormat)
+
 /**
  * The name and type a download gets in Music/FXM. Downloads keep the stream's original bytes, so
  * the container decides: the extension must make Android's media scanner file the song as audio
@@ -40,6 +43,45 @@ object ExportFormats {
       "wav" -> if (codec == "pcm") ExportFormat("wav", "audio/x-wav") else null
       else -> null
     }
+  }
+
+  /**
+   * Resolves a caller-supplied [fileName] and [mimeType] into a safe Music/FXM display name and
+   * MediaStore audio format (e.g. `.webm` becomes `.mka` with `audio/x-matroska` so Android's
+   * media scanner indexes it as audio instead of video). Returns `null` for non-audio/unknown
+   * types.
+   */
+  fun forFile(fileName: String, mimeType: String): SaveFileSpec? {
+    val trimmed = fileName.trim()
+    val dot = trimmed.lastIndexOf('.')
+    val ext = if (dot > 0 && dot < trimmed.lastIndex) trimmed.substring(dot + 1).lowercase() else ""
+    val fromExtension =
+      when (ext) {
+        "webm" -> ExportFormat("mka", "audio/x-matroska")
+        "m4a", "mp4" -> ExportFormat("m4a", "audio/mp4")
+        "mp3" -> ExportFormat("mp3", "audio/mpeg")
+        "flac" -> ExportFormat("flac", "audio/flac")
+        "opus" -> ExportFormat("opus", "audio/ogg")
+        "ogg" -> ExportFormat("ogg", "audio/ogg")
+        "oga" -> ExportFormat("oga", "audio/ogg")
+        "wav" -> ExportFormat("wav", "audio/x-wav")
+        else -> null
+      }
+    val baseMime = mimeType.substringBefore(';').trim().lowercase()
+    val format =
+      fromExtension
+        ?: when (baseMime) {
+          "audio/webm", "audio/x-matroska" -> ExportFormat("mka", "audio/x-matroska")
+          "audio/ogg" -> ExportFormat("ogg", "audio/ogg")
+          "audio/mpeg" -> ExportFormat("mp3", "audio/mpeg")
+          "audio/mp4", "audio/x-m4a", "audio/aac" -> ExportFormat("m4a", "audio/mp4")
+          "audio/flac", "audio/x-flac" -> ExportFormat("flac", "audio/flac")
+          "audio/wav", "audio/x-wav" -> ExportFormat("wav", "audio/x-wav")
+          else -> return null
+        }
+    val rawStem = if (fromExtension != null) trimmed.substring(0, dot) else trimmed
+    val base = fit(clean(rawStem).ifEmpty { FALLBACK_NAME }, MAX_NAME_BYTES - format.extension.length - 1)
+    return SaveFileSpec("$base.${format.extension}", format)
   }
 
   /**

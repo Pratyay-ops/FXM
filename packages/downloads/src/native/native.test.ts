@@ -14,6 +14,7 @@ import { downloadId } from '../types'
 import { connectBackgroundDownloads } from './background'
 import { canExportToMusic, exportDownloadToMusic } from './export'
 import { findFxmDownloadsPlugin, fxmDownloadsErrorCode } from './plugin'
+import { ANDROID_SAVE_CHUNK_BYTES, createAndroidDeviceSaver } from './saver'
 import { createNativeDownloadStorage, nativeStorageError } from './storage'
 
 const ORIGIN = 'https://localhost'
@@ -374,6 +375,7 @@ describe('the FxmDownloads plugin', () => {
   it('and its storage are exported, with the fake under @fxm/downloads/testing', () => {
     for (const name of [
       'createNativeDownloadStorage',
+      'createAndroidDeviceSaver',
       'connectBackgroundDownloads',
       'exportDownloadToMusic',
       'canExportToMusic',
@@ -384,5 +386,52 @@ describe('the FxmDownloads plugin', () => {
       expect(downloads).toHaveProperty(name)
     }
     expect(testing).toHaveProperty('createFakeFxmDownloads')
+  })
+})
+
+describe('the Android device saver', () => {
+  it('writes large files in chunks and normalizes .webm to .mka', async () => {
+    const plugin = createFakeFxmDownloads()
+    const saver = createAndroidDeviceSaver(plugin)
+    const writeSpy = vi.spyOn(plugin, 'saveWrite')
+    const content = testBytes(ANDROID_SAVE_CHUNK_BYTES * 2 + 123)
+    const target = await saver.choose({
+      fileName: 'Daft Punk - Instant Crush.webm',
+      mimeType: 'audio/webm',
+    })
+    expect(target?.fileName).toBe('Daft Punk - Instant Crush.mka')
+    await target?.write(new Blob([content], { type: 'audio/webm' }))
+    expect(writeSpy).toHaveBeenCalledTimes(3)
+    expect(plugin.openSaves).toBe(0)
+    expect(plugin.savedFiles).toHaveLength(1)
+    expect(plugin.savedFiles[0]).toMatchObject({
+      fileName: 'Daft Punk - Instant Crush.mka',
+      mimeType: 'audio/x-matroska',
+      path: 'Music/FXM/Daft Punk - Instant Crush.mka',
+    })
+    expect(plugin.savedFiles[0]?.bytes).toEqual(content)
+  })
+
+  it('discards staged files cleanly and surfaces permission/space errors', async () => {
+    const plugin = createFakeFxmDownloads()
+    const saver = createAndroidDeviceSaver(plugin)
+    const target = await saver.choose({ fileName: 'Song.mp3', mimeType: 'audio/mpeg' })
+    await target?.discard()
+    await target?.discard()
+    expect(plugin.openSaves).toBe(0)
+    expect(plugin.savedFiles).toHaveLength(0)
+
+    const failing = await saver.choose({ fileName: 'Song.mp3', mimeType: 'audio/mpeg' })
+    plugin.failNext('saveWrite', 'NO_SPACE')
+    const err = await failing?.write(new Blob([bytes(1, 2, 3)])).catch((e: unknown) => e)
+    expect(isStorageFullError(err)).toBe(true)
+    expect(plugin.openSaves).toBe(0)
+    expect(plugin.savedFiles).toHaveLength(0)
+
+    plugin.refuseMusicFolder = true
+    const denied = await saver
+      .choose({ fileName: 'Song.mp3', mimeType: 'audio/mpeg' })
+      .catch((e: unknown) => e)
+    expect(denied).toMatchObject({ name: 'NotAllowedError' })
   })
 })

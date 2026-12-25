@@ -326,4 +326,32 @@ describe('NativeEngine', () => {
     errors.mockRestore()
     engine.destroy()
   })
+
+  it('keeps playback active during transient audio focus loss and resumes without pausing natively', async () => {
+    const { plugin, player } = nativeSetup()
+    await player.setQueue(testTracks('a'))
+    plugin.ready()
+    plugin.progress(10_000, 180_000)
+    await settle()
+    expect(player.getState().status).toBe('playing')
+    plugin.calls.length = 0
+
+    // Transient audio focus loss (phone call / Maps voice prompt):
+    // ExoPlayer keeps playWhenReady=true and state='ready', while playing becomes false.
+    plugin.suppress(true)
+    await settle()
+    expect(player.getState().status).toBe('playing')
+    expect(plugin.calls).not.toContain('pause')
+
+    // Focus regained: resumes playing seamlessly.
+    plugin.suppress(false)
+    await settle()
+    expect(player.getState().status).toBe('playing')
+
+    // Permanent audio focus loss after transient suppression DOES pause the player.
+    plugin.suppress(true)
+    plugin.systemPlay(false)
+    await settle()
+    expect(player.getState().status).toBe('paused')
+  })
 })

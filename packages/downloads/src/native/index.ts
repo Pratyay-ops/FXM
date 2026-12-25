@@ -21,6 +21,13 @@ export {
   fxmDownloadsErrorCode,
 } from './plugin'
 export {
+  ANDROID_SAVE_CHUNK_BYTES,
+  type AndroidDeviceSaver,
+  type AndroidSaveRequest,
+  type AndroidSaveTarget,
+  createAndroidDeviceSaver,
+} from './saver'
+export {
   createNativeDownloadStorage,
   type NativeDownloadStorage,
   type NativeDownloadStorageOptions,

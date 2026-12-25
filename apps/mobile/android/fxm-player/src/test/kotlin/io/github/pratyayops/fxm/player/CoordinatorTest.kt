@@ -487,4 +487,61 @@ class CoordinatorTest {
     assertEquals(emptyList<String>(), port.ops)
     assertEquals(listOf(Event.Command(SystemCommand.PREVIOUS)), link.notices)
   }
+
+  @Test
+  fun `widgetCycleRepeat cycles OFF to ALL to ONE to OFF and emits RepeatChanged`() {
+    val updates = mutableListOf<OverlayTrackState>()
+    coordinator.onOverlayStateChanged = { updates += it }
+    start(testEntry("b"))
+    val beforeCount = link.notices.size
+    port.ops.clear()
+
+    coordinator.widgetCycleRepeat()
+    assertEquals(Repeat.ALL, coordinator.overlayState().repeat)
+    assertEquals(Repeat.ALL, updates.last().repeat)
+    assertEquals(listOf(Event.RepeatChanged(Repeat.ALL)), link.notices.drop(beforeCount))
+    assertEquals(listOf("repeatOne false"), port.ops)
+
+    coordinator.widgetCycleRepeat()
+    assertEquals(Repeat.ONE, coordinator.overlayState().repeat)
+    assertEquals(listOf("repeatOne false", "repeatOne true"), port.ops)
+    assertEquals(Event.RepeatChanged(Repeat.ONE), link.notices.last())
+
+    coordinator.widgetCycleRepeat()
+    assertEquals(Repeat.OFF, coordinator.overlayState().repeat)
+    assertEquals(listOf("repeatOne false", "repeatOne true", "repeatOne false"), port.ops)
+    assertEquals(Event.RepeatChanged(Repeat.OFF), link.notices.last())
+  }
+
+  @Test
+  fun `widgetPlay prepares idle entries, rewinds ended entries, and recovers after errors`() {
+    coordinator.attach(link)
+    coordinator.load(testEntry("a"), 0, listOf(testEntry("b")), false, Repeat.OFF)
+    scheduler.runDue()
+    port.ops.clear()
+
+    // IDLE: calls prepare() before playing
+    port.state = PlaybackState.IDLE
+    coordinator.widgetPlay()
+    assertEquals(listOf("prepare", "play"), port.ops)
+    assertTrue(port.playWhenReady)
+
+    // ENDED: rewinds to 0 before playing
+    port.ops.clear()
+    port.state = PlaybackState.ENDED
+    port.position = 180_000
+    coordinator.widgetPlay()
+    assertEquals(listOf("seek 0 0", "play"), port.ops)
+    assertTrue(port.playWhenReady)
+
+    // After an error: clears error, calls prepare(), and plays
+    port.ops.clear()
+    port.state = PlaybackState.READY
+    port.fail(coordinator, forbidden)
+    port.ops.clear()
+    coordinator.widgetPlay()
+    assertEquals(listOf("prepare", "play"), port.ops)
+    assertNull(coordinator.session().error)
+    assertTrue(port.playWhenReady)
+  }
 }

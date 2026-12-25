@@ -72,6 +72,8 @@ export interface FakeFxmPlayer extends FxmPlayerPlugin {
   repeatRound(): void
   /** A system control (the notification, a headset) played or paused, or audio focus moved. */
   systemPlay(playWhenReady: boolean): void
+  /** Transient audio focus loss: `playing` drops while `playWhenReady` and `state` stay ready. */
+  suppress(suppressed: boolean): void
   /**
    * The current entry failed. As the real coordinator does, the error goes out first and the
    * idle state after it.
@@ -298,6 +300,14 @@ export function createFakeFxmPlayer(options: FakeFxmPlayerOptions = {}): FakeFxm
 
     systemPlay(playWhenReady) {
       update({ playWhenReady })
+    },
+
+    suppress(suppressed) {
+      state = {
+        ...state,
+        playing: !suppressed && state.playWhenReady && state.state === 'ready',
+      }
+      emit('state', state)
     },
 
     fail(failure = {}) {

@@ -7,6 +7,7 @@ import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -96,7 +97,7 @@ class PlaybackService : MediaSessionService() {
 
     coordinator =
       Coordinator(ExoPort(player, equalizer), table, WebViewRecovery, { System.currentTimeMillis() }, HandlerScheduler(handler))
-    floatingWidget = FloatingWidgetController(this, coordinator)
+    floatingWidget = FloatingWidgetController(this, coordinator, onBeforePlay = { promoteForWidgetPlayback() })
     coordinator.onOverlayStateChanged = { state -> handler.post { floatingWidget.updateState(state) } }
     sessionPlayer =
       SessionPlayer(
@@ -159,6 +160,22 @@ class PlaybackService : MediaSessionService() {
     this.visible = visible
   }
 
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    val widgetActive = ::floatingWidget.isInitialized && floatingWidget.status().active
+    val playing = ::player.isInitialized && player.playWhenReady
+    if (widgetActive || playing) return
+    super.onTaskRemoved(rootIntent)
+  }
+
+  private fun promoteForWidgetPlayback() {
+    runCatching {
+      ContextCompat.startForegroundService(this, Intent(this, PlaybackService::class.java))
+    }
+    if (::session.isInitialized) {
+      runCatching { onUpdateNotification(session, /* startInForegroundRequired= */ true) }
+    }
+  }
+
   override fun onDestroy() {
     // The ticker, and whatever the coordinator scheduled: nothing may reach a released player.
     handler.removeCallbacksAndMessages(null)
@@ -184,6 +201,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) = coordinator.onStateChanged()
+
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) =
+      coordinator.onStateChanged()
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
       // Paused at the end of an entry: the sleep timer's "end of track" (stage 8.1).

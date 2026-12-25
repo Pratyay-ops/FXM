@@ -262,6 +262,8 @@ export interface FxmPlayerEventMap {
   network: FxmPlayerNetwork
   /** The sleep timer paused playback: at its time, or at the end of the entry it waited for. */
   sleep: { readonly reason: 'timer' | 'end-of-track' }
+  /** The floating rider widget cycled repeat mode (`off`, `all` or `one`). */
+  repeat: { readonly mode: FxmPlayerRepeat }
   /** The floating rider widget status changed (permission, active state or layout mode). */
   floatingWidget: FloatingWidgetStatus
 }

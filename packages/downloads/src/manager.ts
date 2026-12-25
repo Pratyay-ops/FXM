@@ -528,6 +528,42 @@ export class DownloadManager {
   }
 
   /**
+   * Reorders the pending download queue (`queued`, `downloading`, `paused`, `failed`) to match
+   * `orderedIds`. Unknown or completed IDs are ignored, and any pending download omitted from
+   * `orderedIds` keeps its relative order after the listed ones.
+   */
+  async reorder(orderedIds: readonly string[]): Promise<void> {
+    const pending = (await this.#store.list(['queued', 'downloading', 'paused', 'failed']))
+      .filter(isDownloadRecord)
+      .sort(queueOrder)
+    if (pending.length < 2) return
+    const byId = new Map(pending.map((record) => [record.id, record]))
+    const seen = new Set<string>()
+    const fullOrder: string[] = []
+    for (const id of orderedIds) {
+      if (seen.has(id) || !byId.has(id)) continue
+      seen.add(id)
+      fullOrder.push(id)
+    }
+    for (const record of pending) {
+      if (!seen.has(record.id)) fullOrder.push(record.id)
+    }
+    const now = this.#now()
+    const minCreatedAt = Math.min(...pending.map((record) => record.createdAt))
+    const base = Math.min(minCreatedAt, Math.max(0, now - fullOrder.length))
+    const targetTimes = new Map(fullOrder.map((id, index) => [id, base + index]))
+    const changed = fullOrder.filter((id) => byId.get(id)?.createdAt !== targetTimes.get(id))
+    if (changed.length === 0) return
+    await this.#store.updateMany(changed, (current, id) => {
+      if (current === undefined) return current
+      const createdAt = targetTimes.get(id)
+      if (createdAt === undefined || current.createdAt === createdAt) return current
+      return { ...current, createdAt, updatedAt: now }
+    })
+    this.#schedule()
+  }
+
+  /**
    * Cancels or deletes every download (see {@link remove}), as one change to the store, and
    * deletes the rows the store can't read (written by a newer FXM, or damaged) with them: their
    * files go at the next start's tidy-up, once no row names them. Resolves with the records

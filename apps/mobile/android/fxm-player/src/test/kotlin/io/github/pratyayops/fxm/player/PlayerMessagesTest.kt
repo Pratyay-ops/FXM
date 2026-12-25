@@ -150,7 +150,7 @@ class PlayerMessagesTest {
   @Test
   fun `repeat, positions, volume and snapshots`() {
     assertEquals(Repeat.OFF, PlayerMessages.repeat(null))
-    assertEquals(Repeat.OFF, PlayerMessages.repeat("all"))
+    assertEquals(Repeat.ALL, PlayerMessages.repeat("all"))
     assertEquals(Repeat.ONE, PlayerMessages.repeat("one"))
     bad { PlayerMessages.repeat("sometimes") }
     assertEquals(1234L, PlayerMessages.position(JSONObject().put("at", 1234.9), "at"))
@@ -193,6 +193,9 @@ class PlayerMessagesTest {
     assertJson("""{"id":"b","reason":"expiring"}""", PlayerMessages.event(Event.Request("b", RequestReason.EXPIRING)).second)
     assertJson("""{"command":"previous"}""", PlayerMessages.event(Event.Command(SystemCommand.PREVIOUS)).second)
     assertJson("""{"id":2,"cellular":true}""", PlayerMessages.event(Event.Network(2, true)).second)
+    val (repeatEvent, repeatJson) = PlayerMessages.event(Event.RepeatChanged(Repeat.ALL))
+    assertEquals("repeat", repeatEvent)
+    assertJson("""{"mode":"all"}""", repeatJson)
   }
 
   @Test

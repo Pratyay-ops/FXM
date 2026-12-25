@@ -57,6 +57,7 @@ data class OverlayTrackState(
   val hasTrack: Boolean = false,
   val canSkipBack: Boolean = false,
   val canSkipForward: Boolean = false,
+  val repeat: Repeat = Repeat.OFF,
 )
 
 /** Status emitted to the web app whenever the overlay changes. */

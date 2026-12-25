@@ -1,6 +1,8 @@
 package io.github.pratyayops.fxm.player
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
@@ -40,6 +42,7 @@ import android.widget.TextView
 class FloatingWidgetController(
   private val context: Context,
   private val coordinator: Coordinator,
+  private val onBeforePlay: () -> Unit = {},
 ) {
   private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -52,6 +55,7 @@ class FloatingWidgetController(
   private var playPauseButton: ImageButton? = null
   private var prevButton: ImageButton? = null
   private var nextButton: ImageButton? = null
+  private var repeatButton: ImageButton? = null
   private var bubbleDot: View? = null
 
   private var state: OverlayTrackState = coordinator.overlayState()
@@ -274,6 +278,7 @@ class FloatingWidgetController(
     playPauseButton = null
     prevButton = null
     nextButton = null
+    repeatButton = null
     bubbleDot = null
     active = false
   }
@@ -316,6 +321,28 @@ class FloatingWidgetController(
       isEnabled = state.canSkipForward
       alpha = if (state.canSkipForward) 1f else 0.4f
     }
+    repeatButton?.apply {
+      when (state.repeat) {
+        Repeat.OFF -> {
+          setImageResource(R.drawable.fxm_ic_repeat)
+          background = rippleCircle(COLOR_UTILITY_BG)
+          contentDescription = "Repeat off"
+          alpha = 0.65f
+        }
+        Repeat.ALL -> {
+          setImageResource(R.drawable.fxm_ic_repeat)
+          background = rippleCircle(COLOR_REPEAT_ALL_BG, strokeColor = COLOR_ACCENT, strokeDp = 1)
+          contentDescription = "Repeat playlist"
+          alpha = 1f
+        }
+        Repeat.ONE -> {
+          setImageResource(R.drawable.fxm_ic_repeat_one)
+          background = rippleCircle(COLOR_ACCENT)
+          contentDescription = "Repeat one song"
+          alpha = 1f
+        }
+      }
+    }
     bubbleDot?.background =
       circleDrawable(
         if (state.playing) COLOR_ACCENT else COLOR_MUTED,
@@ -326,7 +353,11 @@ class FloatingWidgetController(
 
   private fun buildExpandedView(layout: ResolvedWidgetLayout, exactWidthPx: Int): DragFrameLayout {
     val container =
-      DragFrameLayout(context, isBubble = false).apply {
+      DragFrameLayout(
+        context,
+        isBubble = false,
+        onTap = { openFxmApp() },
+      ).apply {
         layoutParams =
           FrameLayout.LayoutParams(exactWidthPx, FrameLayout.LayoutParams.WRAP_CONTENT)
         background =
@@ -365,6 +396,8 @@ class FloatingWidgetController(
     val textCol =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
+        background = rippleRounded(cornerDp = 8)
+        isClickable = true
         layoutParams =
           LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = dp(4)
@@ -418,6 +451,12 @@ class FloatingWidgetController(
           ).apply { topMargin = dp(6) }
       }
 
+    repeatButton =
+      utilityButton(R.drawable.fxm_ic_repeat, "Repeat off", sizeDp = 34, paddingDp = 7) {
+        coordinator.widgetCycleRepeat()
+      }.apply {
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
+      }
     prevButton =
       transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 40, accent = false) {
         coordinator.widgetPrevious()
@@ -428,14 +467,15 @@ class FloatingWidgetController(
       }.apply {
         layoutParams =
           LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-            marginStart = dp(14)
-            marginEnd = dp(14)
+            marginStart = dp(12)
+            marginEnd = dp(12)
           }
       }
     nextButton =
       transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 40, accent = false) {
         coordinator.widgetNext()
       }
+    controls.addView(repeatButton)
     controls.addView(prevButton)
     controls.addView(playPauseButton)
     controls.addView(nextButton)
@@ -482,6 +522,8 @@ class FloatingWidgetController(
         gravity = Gravity.CENTER
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+        background = rippleRounded(cornerDp = 6)
+        isClickable = true
         layoutParams =
           LinearLayout.LayoutParams(
             dp(VERTICAL_WIDTH_DP - 10),
@@ -496,7 +538,7 @@ class FloatingWidgetController(
     root.addView(titleView)
 
     prevButton =
-      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 40, accent = false) {
+      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 38, accent = false) {
         coordinator.widgetPrevious()
       }
     playPauseButton =
@@ -510,12 +552,19 @@ class FloatingWidgetController(
           }
       }
     nextButton =
-      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 40, accent = false) {
+      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 38, accent = false) {
         coordinator.widgetNext()
+      }
+    repeatButton =
+      utilityButton(R.drawable.fxm_ic_repeat, "Repeat off", sizeDp = 34, paddingDp = 7) {
+        coordinator.widgetCycleRepeat()
+      }.apply {
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { topMargin = dp(6) }
       }
     root.addView(prevButton)
     root.addView(playPauseButton)
     root.addView(nextButton)
+    root.addView(repeatButton)
 
     return root
   }
@@ -526,7 +575,7 @@ class FloatingWidgetController(
       DragFrameLayout(
         context,
         isBubble = true,
-        onBubbleTap = {
+        onTap = {
           collapsed = false
           rebuildAndPosition()
         },
@@ -607,7 +656,7 @@ class FloatingWidgetController(
   private inner class DragFrameLayout(
     context: Context,
     private val isBubble: Boolean,
-    private val onBubbleTap: (() -> Unit)? = null,
+    private val onTap: (() -> Unit)? = null,
   ) : FrameLayout(context) {
     private var downRawX = 0f
     private var downRawY = 0f
@@ -704,8 +753,8 @@ class FloatingWidgetController(
             runCatching { windowManager.updateViewLayout(this, params) }
             val norm = FloatingWidgetLayout.toNormalized(finalPos, width, height, bounds, margin)
             saveNormalizedPosition(currentOrientation(), isBubble, norm)
-          } else if (isBubble && event.actionMasked == MotionEvent.ACTION_UP) {
-            onBubbleTap?.invoke()
+          } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+            onTap?.invoke()
           }
           dragging = false
           return true
@@ -730,13 +779,49 @@ class FloatingWidgetController(
       openFxmApp()
       return
     }
-    if (state.playing) coordinator.pause() else coordinator.play()
+    if (state.playing) {
+      coordinator.pause()
+    } else {
+      onBeforePlay()
+      coordinator.widgetPlay()
+    }
   }
 
   private fun openFxmApp() {
     val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
-    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    runCatching { context.startActivity(launch) }
+    launch.addFlags(
+      Intent.FLAG_ACTIVITY_NEW_TASK or
+        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+    )
+    val sent =
+      runCatching {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val pi =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val options =
+              ActivityOptions.makeBasic().apply {
+                if (Build.VERSION.SDK_INT >= 36) {
+                  setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS,
+                  )
+                } else {
+                  @Suppress("DEPRECATION")
+                  setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                  )
+                }
+              }
+            PendingIntent.getActivity(context, OPEN_APP_REQUEST_CODE, launch, flags, options.toBundle())
+          } else {
+            PendingIntent.getActivity(context, OPEN_APP_REQUEST_CODE, launch, flags)
+          }
+        pi.send()
+        true
+      }.getOrDefault(false)
+    if (!sent) {
+      runCatching { context.startActivity(launch) }
+    }
   }
 
   private fun circleDrawable(
@@ -760,6 +845,16 @@ class FloatingWidgetController(
       circleDrawable(fillColor, strokeColor, strokeDp),
       circleDrawable(Color.WHITE),
     )
+
+  private fun rippleRounded(cornerDp: Int): RippleDrawable {
+    val mask =
+      GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(cornerDp).toFloat()
+        setColor(Color.WHITE)
+      }
+    return RippleDrawable(ColorStateList.valueOf(COLOR_RIPPLE), null, mask)
+  }
 
   private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
 
@@ -797,8 +892,9 @@ class FloatingWidgetController(
   companion object {
     private const val PREFS_NAME = "fxm_floating_widget"
     private const val KEY_LAYOUT = "layout"
+    private const val OPEN_APP_REQUEST_CODE = 1001
     private const val EDGE_MARGIN_DP = 10
-    private const val HORIZONTAL_WIDTH_DP = 232
+    private const val HORIZONTAL_WIDTH_DP = 248
     private const val VERTICAL_WIDTH_DP = 76
     private const val BUBBLE_SIZE_DP = 48
 
@@ -807,6 +903,7 @@ class FloatingWidgetController(
     private val COLOR_TEXT_MUTED = Color.parseColor("#B4B8C5")
     private val COLOR_CONTROL_BG = Color.parseColor("#2BFFFFFF")
     private val COLOR_UTILITY_BG = Color.parseColor("#1AFFFFFF")
+    private val COLOR_REPEAT_ALL_BG = Color.parseColor("#556366F1")
     private val COLOR_RIPPLE = Color.parseColor("#44FFFFFF")
     private val COLOR_ACCENT = Color.parseColor("#6366F1")
     private val COLOR_MUTED = Color.parseColor("#6B7280")

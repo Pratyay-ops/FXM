@@ -179,7 +179,7 @@ interface Queued {
 
 /** What was last reported to the facade for the loaded entry. */
 interface Reported {
-  phase: 'paused' | 'playing' | 'waiting' | 'ended' | 'idle'
+  phase: 'paused' | 'playing' | 'waiting' | 'suppressed' | 'ended' | 'idle'
   durationMs: number
   ready: boolean
   positionMs: number
@@ -252,6 +252,7 @@ function phaseOf(state: FxmPlayerState): Reported['phase'] {
   if (state.playing) return 'playing'
   if (state.state === 'idle') return 'idle'
   if (state.playWhenReady && state.state === 'buffering') return 'waiting'
+  if (state.playWhenReady) return 'suppressed'
   return 'paused'
 }
 
@@ -1092,7 +1093,7 @@ export class NativeEngine implements Engine {
       else if (phase === 'waiting') this.#emit('waiting', undefined)
       else if (
         (phase === 'paused' || phase === 'idle') &&
-        (before === 'playing' || before === 'waiting')
+        (before === 'playing' || before === 'waiting' || before === 'suppressed')
       ) {
         // Idle without a failure (a failure arrives first, as an error) is a stop: a pause.
         this.#emit('pause', undefined)
@@ -1337,10 +1338,15 @@ export class NativeEngine implements Engine {
     const desired = upcomingInOrder(queue)
     const entries: FxmPlayerEntry[] = []
     const queued = new Map<number, Queued>()
+    const currentIsFile =
+      this.#loaded !== undefined && this.#known.get(this.#loaded)?.entry.source.kind === 'file'
+    let allFiles = this.#depth > 0 && currentIsFile
     let aheadMs = 0
     let missing: QueueItem | undefined
     for (const item of desired) {
-      if (entries.length >= this.#depth || aheadMs >= this.#aheadMs) break
+      if (entries.length >= FXM_PLAYER_MAX_UPCOMING) break
+      const overLimit = entries.length >= this.#depth || aheadMs >= this.#aheadMs
+      if (overLimit && !allFiles) break
       const candidate = candidateOf(item)
       const resolved = this.#fresh(item)
       const known = this.#queued.get(item.uid)
@@ -1352,8 +1358,10 @@ export class NativeEngine implements Engine {
       if (resolved !== undefined) {
         const id = this.#queuedFor(item) ?? this.#nextId()
         entry = nativeEntry(id, item, resolved.stream, resolved.network, this.#origin)
+        if (overLimit && entry.source.kind !== 'file') break
         this.#remember(entry, item, resolved.stream, resolved.candidate)
       } else if (kept !== undefined) {
+        if (overLimit && kept.entry.source.kind !== 'file') break
         // Media3 has it already: it stays queued while a fresh source is on its way.
         entry = kept.entry
         if (missing === undefined && !this.#failedAhead.has(item.uid)) missing = item
@@ -1361,6 +1369,7 @@ export class NativeEngine implements Engine {
         if (missing === undefined && !this.#failedAhead.has(item.uid)) missing = item
         break
       }
+      if (entry.source.kind !== 'file') allFiles = false
       entries.push(entry)
       queued.set(item.uid, { entryId: entry.id, candidateKey: candidate, track: item.track.id })
       aheadMs += durationOf(item)

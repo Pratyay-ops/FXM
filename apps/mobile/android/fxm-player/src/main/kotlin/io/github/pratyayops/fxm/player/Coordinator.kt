@@ -83,6 +83,7 @@ class Coordinator(
       hasTrack = entry != null,
       canSkipBack = canSkipBack,
       canSkipForward = canSkipForward,
+      repeat = repeat,
     )
   }
 
@@ -306,7 +307,10 @@ class Coordinator(
       checkFreshness()
       onControlsChanged()
     }
-    queueState()
+    // Emit State synchronously right after Transition so the web app sees the new entry ID and
+    // playing status immediately during adopt() instead of waiting for a deferred tick.
+    send(Event.State(state()))
+    onOverlayStateChanged(overlayState())
   }
 
   /** Media3's playback state or `isPlaying` changed. */
@@ -356,6 +360,25 @@ class Coordinator(
   fun onSystemPrevious() = systemCommand(SystemCommand.PREVIOUS)
 
   /**
+   * Resumes playback from the floating rider widget after short or long pauses, rewinding ended
+   * entries and re-preparing idle/errored ones so tapping Play works without opening the app.
+   */
+  fun widgetPlay() {
+    webAppActed()
+    val index = port.currentIndex
+    if (index < 0) return
+    if (port.state == PlaybackState.ENDED) {
+      port.seekTo(index, 0)
+    }
+    if (port.state == PlaybackState.IDLE || error != null) {
+      error = null
+      port.prepare()
+    }
+    port.setPlayWhenReady(true)
+    queueState()
+  }
+
+  /**
    * Instant skip for the floating rider widget: skips straight to the next queued slot in ExoPlayer
    * without waiting for a backgrounded WebView, falling back to [onSystemNext] at the queue tail.
    */
@@ -379,6 +402,21 @@ class Coordinator(
     } else {
       onSystemPrevious()
     }
+  }
+
+  /**
+   * Cycles repeat mode (`OFF -> ALL -> ONE -> OFF`) from the floating rider widget and informs
+   * the web app so its queue stays in sync.
+   */
+  fun widgetCycleRepeat() {
+    val next =
+      when (repeat) {
+        Repeat.OFF -> Repeat.ALL
+        Repeat.ALL -> Repeat.ONE
+        Repeat.ONE -> Repeat.OFF
+      }
+    setRepeat(next)
+    send(Event.RepeatChanged(next))
   }
 
   /** The device moved to another network: IP-bound URLs resolved before may now fail. */
@@ -485,6 +523,7 @@ class Coordinator(
     if (this.repeat == repeat) return
     this.repeat = repeat
     port.setRepeatOne(repeat == Repeat.ONE)
+    onOverlayStateChanged(overlayState())
   }
 
   /** The web app acted (loaded, played, paused or sought): nothing waits for it any more. */
@@ -566,7 +605,8 @@ class Coordinator(
     send(Event.Transition(from, slots[0].entry.id, TransitionReason.SKIP))
     checkFreshness()
     onControlsChanged()
-    queueState()
+    send(Event.State(state()))
+    onOverlayStateChanged(overlayState())
     return true
   }
 

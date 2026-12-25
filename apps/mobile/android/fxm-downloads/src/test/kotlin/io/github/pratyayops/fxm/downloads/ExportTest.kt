@@ -220,4 +220,85 @@ class ExportTest {
     assertEquals(listOf("Radiohead - Creep.mka"), folder.discarded)
     assertTrue(folder.files.isEmpty())
   }
+
+  @Test
+  fun `forFile normalizes names and extensions for MediaStore audio`() {
+    assertEquals(
+      SaveFileSpec("Radiohead - Creep.mka", ExportFormat("mka", "audio/x-matroska")),
+      ExportFormats.forFile("Radiohead - Creep.webm", "audio/webm"),
+    )
+    assertEquals(
+      SaveFileSpec("Daft Punk - Instant Crush.m4a", ExportFormat("m4a", "audio/mp4")),
+      ExportFormats.forFile("Daft Punk - Instant Crush.m4a", "audio/mp4"),
+    )
+    assertEquals(
+      SaveFileSpec("A B - C D.mp3", ExportFormat("mp3", "audio/mpeg")),
+      ExportFormats.forFile("A/B - C:D.mp3", "audio/mpeg"),
+    )
+    assertEquals(
+      SaveFileSpec("Song.flac", ExportFormat("flac", "audio/flac")),
+      ExportFormats.forFile("Song.flac", "audio/flac"),
+    )
+    assertEquals(
+      SaveFileSpec("Song.wav", ExportFormat("wav", "audio/x-wav")),
+      ExportFormats.forFile("Song.wav", "audio/wav"),
+    )
+    assertEquals(
+      SaveFileSpec("Mr. Brightside.mp3", ExportFormat("mp3", "audio/mpeg")),
+      ExportFormats.forFile("Mr. Brightside", "audio/mpeg; codecs=mp3"),
+    )
+    assertNull(ExportFormats.forFile("clip.avi", "video/x-msvideo"))
+    assertNull(ExportFormats.forFile("notes.txt", "text/plain"))
+    val long = ExportFormats.forFile("${"é".repeat(300)}.webm", "audio/webm")
+    assertTrue(long != null && long.displayName.toByteArray(Charsets.UTF_8).size <= ExportFormats.MAX_NAME_BYTES)
+    assertTrue(long?.displayName?.endsWith(".mka") == true)
+  }
+
+  @Test
+  fun `staged saves publish atomically, deduplicate, discard, and clean up per owner`() {
+    val staging = File(temp.root, "staging")
+    val folder = FakeFolder()
+    val saves = StagedSaves(staging)
+    val ownerA = Any()
+    val ownerB = Any()
+
+    // Chunked write then publish
+    val first = saves.begin("Daft Punk - Instant Crush.webm", "audio/webm", ownerA)
+    assertEquals("Daft Punk - Instant Crush.mka", first.fileName)
+    assertEquals(3L, saves.write(first.id, 0, byteArrayOf(1, 2, 3)))
+    assertEquals(5L, saves.write(first.id, 3, byteArrayOf(4, 5)))
+    val exported = saves.end(first.id, keep = true, folder = folder)
+    assertEquals(Exported("content://media/x/Daft Punk - Instant Crush.mka", "Music/FXM/Daft Punk - Instant Crush.mka"), exported)
+    assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5), folder.files["Daft Punk - Instant Crush.mka"])
+    assertEquals(0, staging.listFiles()?.size ?: 0)
+
+    // Identical content deduplicates
+    val dup = saves.begin("Daft Punk - Instant Crush.webm", "audio/webm", ownerA)
+    saves.write(dup.id, 0, byteArrayOf(1, 2, 3, 4, 5))
+    assertEquals(exported, saves.end(dup.id, keep = true, folder = folder))
+    assertEquals(1, folder.files.size)
+
+    // Discard leaves Music/FXM and staging untouched
+    val discarded = saves.begin("Other.mp3", "audio/mpeg", ownerA)
+    saves.write(discarded.id, 0, byteArrayOf(9, 8))
+    assertNull(saves.end(discarded.id, keep = false, folder = folder))
+    assertEquals(1, folder.files.size)
+    assertEquals(0, staging.listFiles()?.size ?: 0)
+
+    // closeOwnedBy cleans only that owner's sessions
+    val a = saves.begin("A.mp3", "audio/mpeg", ownerA)
+    val b = saves.begin("B.mp3", "audio/mpeg", ownerB)
+    saves.write(a.id, 0, byteArrayOf(7))
+    saves.write(b.id, 0, byteArrayOf(8))
+    saves.closeOwnedBy(ownerA)
+    try {
+      saves.write(a.id, 1, byteArrayOf(9))
+      fail("expected NOT_FOUND")
+    } catch (e: DownloadFileException) {
+      assertEquals(DownloadFiles.NOT_FOUND, e.code)
+    }
+    assertEquals(2L, saves.write(b.id, 1, byteArrayOf(9)))
+    assertEquals("Music/FXM/B.mp3", saves.end(b.id, keep = true, folder = folder)?.path)
+    assertEquals(0, staging.listFiles()?.size ?: 0)
+  }
 }

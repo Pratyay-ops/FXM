@@ -2,7 +2,7 @@ import type { SaveRequest } from '@fxm/convert'
 import { createInProcessConverter } from '@fxm/convert/testing'
 import { FxmError, formatId, type Track } from '@fxm/core'
 import { createMemoryDownloadStorage, downloadId, newDownloadRecord } from '@fxm/downloads'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getLibrary } from '../../db/repo'
 import { track } from '../../test/library-fixtures'
@@ -241,6 +241,80 @@ describe('the Downloads tab', { timeout: 30_000 }, () => {
         /This browser can’t store downloads|This browser can't store downloads/,
       ),
     ).toBeInTheDocument()
+  })
+
+  it('reorders pending downloads via keyboard, tap buttons, and pointer drag', async () => {
+    const { downloads, server } = await setupDownloads()
+    for (const n of [1, 2, 3]) server.rule(fakeMediaUrl(track(n), n), { holdAt: 1500 })
+    await downloads.manager.enqueueAll([track(1), track(2), track(3)])
+    const { user } = renderApp('/library?tab=downloads')
+    const list = await main().findByRole('list', { name: 'Downloads on their way' })
+    const titles = () =>
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.querySelector('p')?.textContent ?? '')
+
+    await waitFor(() => expect(titles()).toEqual(['Song 1', 'Song 2', 'Song 3']))
+
+    // Keyboard reorder: ArrowDown moves Song 1 below Song 2.
+    const handle1 = within(list).getByRole('button', { name: 'Move Song 1' })
+    handle1.focus()
+    await user.keyboard('{ArrowDown}')
+    await waitFor(() => expect(titles()).toEqual(['Song 2', 'Song 1', 'Song 3']))
+    expect(await screen.findByText('Moved Song 1 to position 2 of 3.')).toBeInTheDocument()
+    await waitFor(async () =>
+      expect((await downloads.manager.list()).map((r) => r.track.title)).toEqual([
+        'Song 2',
+        'Song 1',
+        'Song 3',
+      ]),
+    )
+
+    // Tap-to-move toolbar: Download next moves Song 3 to position 1.
+    const handle3 = within(list).getByRole('button', { name: 'Move Song 3' })
+    await user.click(handle3)
+    const nextButton = within(list).getByRole('button', { name: 'Download next' })
+    await user.click(nextButton)
+    await waitFor(() => expect(titles()).toEqual(['Song 3', 'Song 2', 'Song 1']))
+    await waitFor(async () =>
+      expect((await downloads.manager.list()).map((r) => r.track.title)).toEqual([
+        'Song 3',
+        'Song 2',
+        'Song 1',
+      ]),
+    )
+
+    // Close toolbar via Escape before pointer drag.
+    await user.keyboard('{Escape}')
+
+    // Pointer drag: drag Song 1 from bottom (y=150) above Song 3 (y=10).
+    const rows = within(list).getAllByRole('listitem')
+    rows.forEach((row, idx) => {
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: idx * 60,
+        bottom: (idx + 1) * 60,
+        left: 0,
+        right: 320,
+        width: 320,
+        height: 60,
+        x: 0,
+        y: idx * 60,
+        toJSON: () => ({}),
+      } as DOMRect)
+    })
+    const dragHandle = within(list).getByRole('button', { name: 'Move Song 1' })
+    dragHandle.setPointerCapture = vi.fn()
+    fireEvent.pointerDown(dragHandle, { button: 0, pointerId: 7, clientY: 150 })
+    fireEvent.pointerMove(dragHandle, { pointerId: 7, clientY: 10 })
+    fireEvent.pointerUp(dragHandle, { pointerId: 7, clientY: 10 })
+    await waitFor(() => expect(titles()).toEqual(['Song 1', 'Song 3', 'Song 2']))
+    await waitFor(async () =>
+      expect((await downloads.manager.list()).map((r) => r.track.title)).toEqual([
+        'Song 1',
+        'Song 3',
+        'Song 2',
+      ]),
+    )
   })
 })
 

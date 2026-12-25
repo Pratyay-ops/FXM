@@ -1,13 +1,15 @@
 package io.github.pratyayops.fxm.player
 
-/** How the queue repeats, as far as the native player needs to know. */
-enum class Repeat {
-  /** Play the entries in order and stop after the last one (also repeat "all": JS lists the
-   * wrapped-around entries itself). */
-  OFF,
+/** How the queue repeats, as far as the native player and floating widget need to know. */
+enum class Repeat(val wire: String) {
+  /** Play the entries in order and stop after the last one. */
+  OFF("off"),
+
+  /** Repeat the playlist (JS wraps the upcoming entries; tracked here for the floating widget). */
+  ALL("all"),
 
   /** Loop the current entry: the web app's repeat "one". */
-  ONE,
+  ONE("one"),
 }
 
 /** Where a [Source]'s bytes are. */

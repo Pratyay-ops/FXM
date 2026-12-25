@@ -4,6 +4,7 @@ import {
   type FxmPlayerPlugin,
   findFxmPlayerPlugin,
 } from '@fxm/player'
+import { getPlayer } from '../now-playing/playback'
 import { useFloatingWidgetStore, writeStoredLayout } from './store'
 
 interface PiPGlobal {
@@ -13,6 +14,7 @@ interface PiPGlobal {
 }
 
 let listenerHandle: FxmPlayerListenerHandle | undefined
+let repeatListenerHandle: FxmPlayerListenerHandle | undefined
 let initialized = false
 
 function nativePlugin(): FxmPlayerPlugin | undefined {
@@ -46,6 +48,10 @@ export async function initFloatingWidget(): Promise<void> {
         writeStoredLayout(status.layout)
       })
       listenerHandle = handle
+      repeatListenerHandle = await plugin.addListener('repeat', ({ mode }) => {
+        const player = getPlayer()
+        if (player.getState().queue.repeat !== mode) player.setRepeat(mode)
+      })
       const status = await plugin.getFloatingWidgetStatus()
       useFloatingWidgetStore.getState().setState({
         supported: status.supported,
@@ -69,6 +75,8 @@ export async function initFloatingWidget(): Promise<void> {
 export function resetFloatingWidgetForTest(): void {
   void listenerHandle?.remove()
   listenerHandle = undefined
+  void repeatListenerHandle?.remove()
+  repeatListenerHandle = undefined
   initialized = false
   useFloatingWidgetStore.getState().reset()
 }

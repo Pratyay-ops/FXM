@@ -575,4 +575,22 @@ describe('when the page comes back', () => {
     expect(saved.queue.items).toHaveLength(400)
     expect(currentQueueItem(saved.queue)?.track.title).toBe('t300')
   })
+
+  it('queues more than the default depth natively for offline file entries', async () => {
+    const { plugin, player, resolver, connect } = nativeSetup()
+    resolver.handler = (item) => ({
+      stream: testStream(item.track.title, {
+        url: `file:///data/user/0/app/files/downloads/${item.track.title}`,
+        fullLength: 'verified',
+      }),
+    })
+    await connect({ depth: 2 })
+    const tracks = Array.from({ length: 12 }, (_, index) => testTrack(`f${index}`))
+    await player.setQueue(tracks)
+    plugin.ready()
+    await settle()
+    // Offline downloads keep filling beyond depth=2 so Media3 transitions natively without JS.
+    expect(plugin.entries.length).toBe(12)
+    expect(plugin.entries.every((entry) => entry.source.kind === 'file')).toBe(true)
+  })
 })

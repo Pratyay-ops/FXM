@@ -1,6 +1,10 @@
 import { entityKey } from '@fxm/core'
 import type { DownloadRecord } from '@fxm/downloads'
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUp,
+  GripVertical,
   Info,
   type LucideIcon,
   Music,
@@ -12,9 +16,18 @@ import {
   WifiOff,
   X,
 } from 'lucide-react'
-import { type ReactNode, useId, useState, useSyncExternalStore } from 'react'
+import {
+  type CSSProperties,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { buttonClasses } from '../../components/ui/button'
-import { IconButton } from '../../components/ui/icon-button'
+import { IconButton, iconButtonClasses } from '../../components/ui/icon-button'
 import { usePlaylistView } from '../../db/hooks'
 import type { TrackRow } from '../../db/repo'
 import { DOWNLOADS_PLAYLIST_ID } from '../../db/types'
@@ -26,12 +39,14 @@ import { connectOrApps, howToGetMore } from '../connect/explain'
 import { CoverArt } from '../library/cover-art'
 import { artistNames, artworkUrl, countLabel } from '../library/format'
 import { chipClasses } from '../library/order-controls'
+import { useDragReorder } from '../queue/use-drag-reorder'
 import {
   downloadTracks,
   pauseAllDownloads,
   pauseDownload,
   removeAllDownloads,
   removeDownloads,
+  reorderDownloads,
   resumeAllDownloads,
   resumeDownload,
 } from './actions'
@@ -209,66 +224,187 @@ function StorageCard({ records }: { records: readonly DownloadRecord[] }) {
   )
 }
 
-function ActiveRow({ record, online }: { record: DownloadRecord; online: boolean }) {
+const MOVE_BUTTON =
+  'inline-flex h-touch shrink-0 items-center gap-1.5 rounded-full border border-border-strong px-3 text-sm font-semibold whitespace-nowrap text-text transition-[color,background-color,transform] duration-150 hover:bg-text/8 active:scale-[0.97] motion-reduce:transform-none lg:h-9 lg:pointer-coarse:h-touch aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent [&_svg]:size-4 [&_svg]:shrink-0'
+
+function MoveButton({
+  icon: Icon,
+  label,
+  disabled,
+  register,
+  onClick,
+}: {
+  icon: LucideIcon
+  label: string
+  disabled: boolean
+  register: (node: HTMLButtonElement | null) => void
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      ref={register}
+      aria-disabled={disabled || undefined}
+      onClick={disabled ? undefined : onClick}
+      className={MOVE_BUTTON}
+    >
+      <Icon aria-hidden="true" />
+      {label}
+    </button>
+  )
+}
+
+function ActiveRow({
+  record,
+  online,
+  position,
+  count,
+  dragging,
+  sliding,
+  moving,
+  style,
+  handleProps,
+  hintId,
+  register,
+  onMove,
+  onDoneMoving,
+}: {
+  record: DownloadRecord
+  online: boolean
+  position: number
+  count: number
+  dragging: boolean
+  sliding: boolean
+  moving: boolean
+  style: CSSProperties | undefined
+  handleProps: ReturnType<ReturnType<typeof useDragReorder>['handleProps']>
+  hintId: string
+  register: (key: string, node: HTMLElement | null) => void
+  onMove: (to: number, focus: string) => void
+  onDoneMoving: () => void
+}) {
   const { track, status } = record
   const title = track.title
+  const toolbarId = useId()
   const value = progressOf(record)
   // A failure may ask an older FXM Connect to update.
   const connectVersion = useConnection((state) => state.connect?.version)
   const line = statusLine(record, online, connectVersion)
   const failed = status === 'failed'
   const stopped = status === 'paused' || failed
+  const first = position === 0
+  const last = position === count - 1
   return (
-    <li className="flex items-center gap-3 rounded-lg px-1 py-2">
-      <CoverArt
-        src={artworkUrl(track.artwork, 80)}
-        seed={track.id}
-        icon={Music}
-        rounded="sm"
-        className="size-10"
-      />
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="truncate font-semibold">{title}</p>
-          {value !== undefined && !failed && (
-            <p className="shrink-0 text-xs text-text-muted tabular-nums">
-              {Math.round(value * 100)}%
-            </p>
-          )}
-        </div>
-        <ProgressBar
-          value={value}
-          label={`Download of ${title}`}
-          valueText={line}
-          paused={status !== 'downloading' || !online}
-        />
-        {/* A failure's reason wraps rather than hide; phones leave the artist out for room. */}
-        <p className={cn('text-sm', failed ? 'text-danger' : 'truncate text-text-muted')}>
-          {artistNames(track) && <span className="max-sm:hidden">{artistNames(track)} · </span>}
-          {line}
-        </p>
-      </div>
-      {stopped ? (
-        <IconButton
-          label={failed ? `Try downloading ${title} again` : `Resume downloading ${title}`}
-          icon={failed ? <RotateCcw /> : <Play />}
-          size="sm"
-          onClick={() => void resumeDownload(record.id)}
-        />
-      ) : (
-        <IconButton
-          label={`Pause downloading ${title}`}
-          icon={<Pause />}
-          size="sm"
-          onClick={() => void pauseDownload(record.id)}
-        />
+    <li
+      style={style}
+      className={cn(
+        'rounded-lg px-1 py-2',
+        dragging && 'bg-elevated shadow-lg',
+        moving && !dragging && 'bg-text/5',
+        sliding && !dragging && 'transition-transform duration-200 ease-standard',
       )}
-      <IconButton
-        label={`Cancel the download of ${title}`}
-        icon={<X />}
-        size="sm"
-        onClick={() => void removeDownloads([track])}
-      />
+    >
+      <div className="flex items-center gap-2 sm:gap-3">
+        <button
+          type="button"
+          ref={(node) => register(`handle:${record.id}`, node)}
+          aria-label={`Move ${title}`}
+          aria-describedby={hintId}
+          aria-expanded={moving}
+          aria-controls={moving ? toolbarId : undefined}
+          {...handleProps}
+          className={iconButtonClasses({
+            size: 'sm',
+            highlighted: moving,
+            className: 'cursor-grab touch-none active:cursor-grabbing',
+          })}
+        >
+          <GripVertical />
+        </button>
+        <CoverArt
+          src={artworkUrl(track.artwork, 80)}
+          seed={track.id}
+          icon={Music}
+          rounded="sm"
+          className="size-10"
+        />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="truncate font-semibold">{title}</p>
+            {value !== undefined && !failed && (
+              <p className="shrink-0 text-xs text-text-muted tabular-nums">
+                {Math.round(value * 100)}%
+              </p>
+            )}
+          </div>
+          <ProgressBar
+            value={value}
+            label={`Download of ${title}`}
+            valueText={line}
+            paused={status !== 'downloading' || !online}
+          />
+          {/* A failure's reason wraps rather than hide; phones leave the artist out for room. */}
+          <p className={cn('text-sm', failed ? 'text-danger' : 'truncate text-text-muted')}>
+            {artistNames(track) && <span className="max-sm:hidden">{artistNames(track)} · </span>}
+            {line}
+          </p>
+        </div>
+        {stopped ? (
+          <IconButton
+            label={failed ? `Try downloading ${title} again` : `Resume downloading ${title}`}
+            icon={failed ? <RotateCcw /> : <Play />}
+            size="sm"
+            onClick={() => void resumeDownload(record.id)}
+          />
+        ) : (
+          <IconButton
+            label={`Pause downloading ${title}`}
+            icon={<Pause />}
+            size="sm"
+            onClick={() => void pauseDownload(record.id)}
+          />
+        )}
+        <IconButton
+          label={`Cancel the download of ${title}`}
+          icon={<X />}
+          size="sm"
+          onClick={() => void removeDownloads([track])}
+        />
+      </div>
+      {moving && (
+        <fieldset
+          id={toolbarId}
+          className="flex min-w-0 flex-wrap items-center gap-1.5 pt-2 pl-1"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            onDoneMoving()
+          }}
+        >
+          <legend className="sr-only">Move {title}</legend>
+          <MoveButton
+            icon={ChevronsUp}
+            label="Download next"
+            disabled={first}
+            register={(node) => register(`top:${record.id}`, node)}
+            onClick={() => onMove(0, `top:${record.id}`)}
+          />
+          <MoveButton
+            icon={ArrowUp}
+            label="Up"
+            disabled={first}
+            register={(node) => register(`up:${record.id}`, node)}
+            onClick={() => onMove(position - 1, `up:${record.id}`)}
+          />
+          <MoveButton
+            icon={ArrowDown}
+            label="Down"
+            disabled={last}
+            register={(node) => register(`down:${record.id}`, node)}
+            onClick={() => onMove(position + 1, `down:${record.id}`)}
+          />
+        </fieldset>
+      )}
     </li>
   )
 }
@@ -276,7 +412,56 @@ function ActiveRow({ record, online }: { record: DownloadRecord; online: boolean
 /** The downloads on their way: waiting, running, paused or failed. */
 function ActiveDownloads({ records }: { records: readonly DownloadRecord[] }) {
   const headingId = useId()
+  const hintId = useId()
   const online = useOnline()
+  const [moving, setMoving] = useState<string>()
+  const [announcement, setAnnouncement] = useState('')
+  const listRef = useRef<HTMLOListElement>(null)
+  const controls = useRef(new Map<string, HTMLElement>())
+  const pendingFocus = useRef<string | null>(null)
+  // Keyed on the ordered IDs only, so 500 ms progress ticks never cancel an active drag.
+  const idSignature = records.map((record) => record.id).join('\0')
+  const stableIds = useMemo(
+    () => (idSignature === '' ? [] : idSignature.split('\0')),
+    [idSignature],
+  )
+
+  const moveTo = (from: number, to: number, focus: string | null) => {
+    const item = records[from]
+    if (item === undefined || to < 0 || to >= records.length || to === from) return
+    const nextIds = stableIds.slice()
+    const [moved] = nextIds.splice(from, 1)
+    if (moved === undefined) return
+    nextIds.splice(to, 0, moved)
+    void reorderDownloads(nextIds)
+    if (focus !== null) pendingFocus.current = focus
+    setAnnouncement(`Moved ${item.track.title} to position ${to + 1} of ${records.length}.`)
+  }
+
+  const { drag, handleProps, rowStyle } = useDragReorder({
+    listRef,
+    count: records.length,
+    rowsKey: stableIds,
+    onMove: (from, to, via) =>
+      moveTo(from, to, via === 'keyboard' ? `handle:${records[from]?.id}` : null),
+    onTap: (position) => {
+      const id = records[position]?.id
+      setMoving((open) => (open === id ? undefined : id))
+    },
+  })
+
+  useLayoutEffect(() => {
+    const key = pendingFocus.current
+    if (key === null) return
+    pendingFocus.current = null
+    controls.current.get(key)?.focus()
+  })
+
+  const register = (key: string, node: HTMLElement | null) => {
+    if (node === null) controls.current.delete(key)
+    else controls.current.set(key, node)
+  }
+
   const running = records.some(
     (record) => record.status === 'queued' || record.status === 'downloading',
   )
@@ -310,14 +495,39 @@ function ActiveDownloads({ records }: { records: readonly DownloadRecord[] }) {
           )}
         </div>
       </div>
+      <p id={hintId} className="sr-only">
+        Select it to show buttons that move the download. Or press the up or down arrow key to move
+        it, or Home or End to move it to the top or the bottom.
+      </p>
       {!online && (
         <Notice icon={WifiOff}>You're offline. Downloads continue when you're back online.</Notice>
       )}
-      <ul aria-label="Downloads on their way" className="-mx-1">
-        {records.map((record) => (
-          <ActiveRow key={record.id} record={record} online={online} />
+      <ol ref={listRef} aria-label="Downloads on their way" className="-mx-1">
+        {records.map((record, position) => (
+          <ActiveRow
+            key={record.id}
+            record={record}
+            online={online}
+            position={position}
+            count={records.length}
+            dragging={drag?.from === position}
+            sliding={drag !== null}
+            moving={moving === record.id}
+            style={rowStyle(position)}
+            handleProps={handleProps(position)}
+            hintId={hintId}
+            register={register}
+            onMove={(to, focus) => moveTo(position, to, focus)}
+            onDoneMoving={() => {
+              setMoving(undefined)
+              pendingFocus.current = `handle:${record.id}`
+            }}
+          />
         ))}
-      </ul>
+      </ol>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
     </section>
   )
 }

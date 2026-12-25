@@ -22,6 +22,7 @@ interface MockGlobal {
 function installAndroidPlugin(initial: FloatingWidgetStatus) {
   let status = { ...initial }
   let listener: ((event: FloatingWidgetStatus) => void) | undefined
+  let repeatListener: ((event: { mode: 'off' | 'all' | 'one' }) => void) | undefined
   const plugin = {
     attach: vi.fn(),
     load: vi.fn(),
@@ -33,8 +34,9 @@ function installAndroidPlugin(initial: FloatingWidgetStatus) {
     ack: vi.fn(),
     saveSnapshot: vi.fn(),
     release: vi.fn(),
-    addListener: vi.fn((event: string, fn: (payload: FloatingWidgetStatus) => void) => {
-      if (event === 'floatingWidget') listener = fn
+    addListener: vi.fn((event: string, fn: (payload: never) => void) => {
+      if (event === 'floatingWidget') listener = fn as typeof listener
+      if (event === 'repeat') repeatListener = fn as typeof repeatListener
       return { remove: vi.fn() }
     }),
     getFloatingWidgetStatus: vi.fn(async () => status),
@@ -70,6 +72,9 @@ function installAndroidPlugin(initial: FloatingWidgetStatus) {
     emit(next: FloatingWidgetStatus) {
       status = { ...next }
       listener?.(next)
+    },
+    emitRepeat(mode: 'off' | 'all' | 'one') {
+      repeatListener?.({ mode })
     },
   }
 }
@@ -142,6 +147,23 @@ describe('floating widget controller', () => {
     await toggleFloatingWidget()
     expect(plugin.showFloatingWidget).toHaveBeenCalledWith({ layout: 'vertical' })
     expect(useFloatingWidgetStore.getState().active).toBe(true)
+  })
+
+  it('syncs native floating widget repeat events to the player queue', async () => {
+    const { getPlayer } = await import('../now-playing/playback')
+    const { emitRepeat } = installAndroidPlugin({
+      supported: true,
+      permissionGranted: true,
+      active: true,
+      layout: 'auto',
+    })
+    await initFloatingWidget()
+    emitRepeat('all')
+    expect(getPlayer().getState().queue.repeat).toBe('all')
+    emitRepeat('one')
+    expect(getPlayer().getState().queue.repeat).toBe('one')
+    emitRepeat('off')
+    expect(getPlayer().getState().queue.repeat).toBe('off')
   })
 
   it('uses Document Picture-in-Picture in supporting browsers and flips layout', async () => {
