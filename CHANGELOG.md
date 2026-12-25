@@ -2,20 +2,26 @@
 
 All notable changes to FXM, newest release first. `make release-pr` generates this file from the Conventional Commits with [git-cliff](https://git-cliff.org) when it prepares a release, so don't edit it by hand: the configuration is in `cliff.toml`.
 
-## [0.4.0](https://github.com/Pratyay-ops/FXM/compare/v0.3.0...v0.4.0) - 2026-12-24
+## [0.4.0](https://github.com/Pratyay-ops/FXM/compare/v0.3.0...v0.4.0) - 2026-12-25
 
 ### Features
 
 - **mobile:** Add floating rider widget for portrait and landscape ([3db54db](https://github.com/Pratyay-ops/FXM/commit/3db54dbba0fd85eac6d6b4cdb35032ccd90aa4b2))
+- **downloads:** Add native Android device saver and queue drag-to-reorder ([c6b5d46](https://github.com/Pratyay-ops/FXM/commit/c6b5d4607e6720fe87662878f1e72cfc24b53038))
 
 ### Bug fixes
 
 - **sources:** Rotate YouTube visitorData when all stream rungs are capped ([dd6627d](https://github.com/Pratyay-ops/FXM/commit/dd6627dab3125515a8d587ea520e55a64d9c9301))
 - **mobile:** Make floating rider widget compact, responsive, and fix permission dialog ([60e553d](https://github.com/Pratyay-ops/FXM/commit/60e553d1db37a10be98e038dd4a15eccfab7341c))
+- **mobile:** Fix Now Playing mobile overflow and add repeat toggle to floating widget ([8492a2c](https://github.com/Pratyay-ops/FXM/commit/8492a2cfed15322cc8557cc45e9615f5453ef071))
+- **web:** Override ghost button padding on Now Playing mobile shortcuts ([2b2b126](https://github.com/Pratyay-ops/FXM/commit/2b2b126bccf42668d1fa48650c5a754f7dfc80e4))
+- **mobile:** Fix ride playback skips, audio focus resume, and floating widget ([fa6a416](https://github.com/Pratyay-ops/FXM/commit/fa6a4166008da12b1e62350a6b7d8d5458a413d2))
+- **web:** Align Library action buttons and hide empty banner when playlists exist ([7061c46](https://github.com/Pratyay-ops/FXM/commit/7061c4663a8351850f401a77acab3361f2690fc8))
 
 ### Documentation
 
 - **release:** Add v0.4.0 release summary ([3b4beb6](https://github.com/Pratyay-ops/FXM/commit/3b4beb6a82d7b3d628ef95e1f78c8e17d5f040a6))
+- **release:** Update v0.4.0 release summary ([8a06ca6](https://github.com/Pratyay-ops/FXM/commit/8a06ca63daf6c1671ec33c7c89e08afc7ea740b5))
 
 ## [0.3.0](https://github.com/Pratyay-ops/FXM/compare/v0.2.1...v0.3.0) - 2026-12-24
 
