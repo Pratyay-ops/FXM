@@ -76,7 +76,7 @@ export function AppLayout() {
           id="main"
           tabIndex={-1}
           data-full-screen={fullScreen || undefined}
-          className="relative isolate px-gutter pt-2 pb-shell outline-none"
+          className="relative isolate overflow-x-clip px-gutter pt-2 pb-shell outline-none"
         >
           <div className="mx-auto w-full max-w-page">
             <Outlet />

@@ -174,7 +174,8 @@ object PlayerMessages {
 
   fun repeat(value: Any?): Repeat =
     when (value) {
-      null, JSONObject.NULL, "off", "all" -> Repeat.OFF
+      null, JSONObject.NULL, "off" -> Repeat.OFF
+      "all" -> Repeat.ALL
       "one" -> Repeat.ONE
       else -> throw bad("Unknown repeat mode")
     }
@@ -244,6 +245,7 @@ object PlayerMessages {
       is Event.Command -> "command" to JSONObject().put("command", event.command.wire)
       is Event.Network -> "network" to network(event.id, event.cellular)
       is Event.Sleep -> "sleep" to JSONObject().put("reason", event.reason.wire)
+      is Event.RepeatChanged -> "repeat" to JSONObject().put("mode", event.mode.wire)
     }
 
   fun session(session: Session): JSONObject {

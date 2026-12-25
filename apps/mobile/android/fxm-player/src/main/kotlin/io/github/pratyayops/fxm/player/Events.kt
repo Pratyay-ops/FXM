@@ -92,6 +92,9 @@ sealed interface Event {
 
   /** The sleep timer paused playback. */
   data class Sleep(val reason: SleepReason) : Event
+
+  /** The floating rider widget cycled the repeat mode (`off`, `all` or `one`). */
+  data class RepeatChanged(val mode: Repeat) : Event
 }
 
 /**

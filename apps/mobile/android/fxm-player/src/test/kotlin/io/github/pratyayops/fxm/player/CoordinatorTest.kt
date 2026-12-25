@@ -487,4 +487,29 @@ class CoordinatorTest {
     assertEquals(emptyList<String>(), port.ops)
     assertEquals(listOf(Event.Command(SystemCommand.PREVIOUS)), link.notices)
   }
+
+  @Test
+  fun `widgetCycleRepeat cycles OFF to ALL to ONE to OFF and emits RepeatChanged`() {
+    val updates = mutableListOf<OverlayTrackState>()
+    coordinator.onOverlayStateChanged = { updates += it }
+    start(testEntry("b"))
+    val beforeCount = link.notices.size
+    port.ops.clear()
+
+    coordinator.widgetCycleRepeat()
+    assertEquals(Repeat.ALL, coordinator.overlayState().repeat)
+    assertEquals(Repeat.ALL, updates.last().repeat)
+    assertEquals(listOf(Event.RepeatChanged(Repeat.ALL)), link.notices.drop(beforeCount))
+    assertEquals(listOf("repeatOne false"), port.ops)
+
+    coordinator.widgetCycleRepeat()
+    assertEquals(Repeat.ONE, coordinator.overlayState().repeat)
+    assertEquals(listOf("repeatOne false", "repeatOne true"), port.ops)
+    assertEquals(Event.RepeatChanged(Repeat.ONE), link.notices.last())
+
+    coordinator.widgetCycleRepeat()
+    assertEquals(Repeat.OFF, coordinator.overlayState().repeat)
+    assertEquals(listOf("repeatOne false", "repeatOne true", "repeatOne false"), port.ops)
+    assertEquals(Event.RepeatChanged(Repeat.OFF), link.notices.last())
+  }
 }

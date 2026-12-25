@@ -73,12 +73,16 @@ export function FloatingWidgetShortcut() {
   return (
     <button
       type="button"
+      aria-label="Float"
       aria-pressed={active}
-      className={buttonClasses({ variant: 'ghost', className: 'relative px-3' })}
+      className={buttonClasses({
+        variant: 'ghost',
+        className: 'relative min-w-touch px-2 text-xs max-[359px]:px-0',
+      })}
       onClick={() => void toggleFloatingWidget()}
     >
       <PictureInPicture2 aria-hidden="true" />
-      Float
+      <span className="max-[359px]:sr-only">Float</span>
       {active && (
         <span
           aria-hidden="true"

@@ -34,7 +34,9 @@ function sizeFor(layout: Exclude<FloatingWidgetLayout, 'auto'>) {
   return layout === 'vertical' ? VERTICAL_SIZE : HORIZONTAL_SIZE
 }
 
-function iconSvg(kind: 'prev' | 'next' | 'play' | 'pause' | 'rotate' | 'close'): string {
+function iconSvg(
+  kind: 'prev' | 'next' | 'play' | 'pause' | 'rotate' | 'close' | 'repeat' | 'repeatOne',
+): string {
   const paths = {
     prev: '<path fill="currentColor" d="M6 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm12.48.29-8.1 6.08a.8.8 0 0 0 0 1.26l8.1 6.08a.8.8 0 0 0 1.28-.63V5.92a.8.8 0 0 0-1.28-.63z"/>',
     next: '<path fill="currentColor" d="M16 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM5.52 5.29l8.1 6.08a.8.8 0 0 1 0 1.26l-8.1 6.08a.8.8 0 0 1-1.28-.63V5.92a.8.8 0 0 1 1.28-.63z"/>',
@@ -45,6 +47,10 @@ function iconSvg(kind: 'prev' | 'next' | 'play' | 'pause' | 'rotate' | 'close'):
       '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16.5 3.5l3 3-3 3M19.5 6.5h-9a4 4 0 0 0-4 4v1M7.5 20.5l-3-3 3-3M4.5 17.5h9a4 4 0 0 0 4-4v-1"/>',
     close:
       '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    repeat:
+      '<path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>',
+    repeatOne:
+      '<path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/>',
   }
   return `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">${paths[kind]}</svg>`
 }
@@ -97,6 +103,11 @@ function injectStyles(doc: Document): void {
     .ctrl:hover { background: rgba(255,255,255,.25); }
     .ctrl.primary { width: 58px; height: 58px; background: #6366f1; }
     .ctrl.primary:hover { background: #4f46e5; }
+    .ctrl.repeat { width: 40px; height: 40px; background: rgba(255,255,255,.1); opacity: 0.7; }
+    .ctrl.repeat[data-mode="all"] {
+      opacity: 1; background: rgba(99,102,241,.35); outline: 1px solid #6366f1;
+    }
+    .ctrl.repeat[data-mode="one"] { opacity: 1; background: #6366f1; }
     .card[data-layout="vertical"] {
       align-items: center; text-align: center; padding: 12px 10px;
     }
@@ -231,7 +242,12 @@ export async function openPipWindow(options: {
   nextBtn.innerHTML = iconSvg('next')
   nextBtn.addEventListener('click', () => void getPlayer().next())
 
-  controls.append(prevBtn, playBtn, nextBtn)
+  const repeatBtn = win.document.createElement('button')
+  repeatBtn.type = 'button'
+  repeatBtn.className = 'ctrl repeat'
+  repeatBtn.addEventListener('click', () => usePlayerStore.getState().cycleRepeat())
+
+  controls.append(repeatBtn, prevBtn, playBtn, nextBtn)
   card.append(header, controls)
   win.document.body.append(card)
 
@@ -240,6 +256,7 @@ export async function openPipWindow(options: {
     const { queue } = player.getState()
     const item = queue.index >= 0 ? queue.items[queue.index] : undefined
     const playing = usePlayerStore.getState().isPlaying
+    const repeat = queue.repeat
     titleEl.textContent = item?.track.title ?? 'Not playing'
     artistEl.textContent =
       item === undefined
@@ -247,6 +264,12 @@ export async function openPipWindow(options: {
         : item.track.artists.map((artist) => artist.name).join(', ') || 'FXM'
     playBtn.innerHTML = iconSvg(playing ? 'pause' : 'play')
     playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play')
+    repeatBtn.setAttribute('data-mode', repeat)
+    repeatBtn.innerHTML = iconSvg(repeat === 'one' ? 'repeatOne' : 'repeat')
+    repeatBtn.setAttribute(
+      'aria-label',
+      repeat === 'one' ? 'Repeat one song' : repeat === 'all' ? 'Repeat playlist' : 'Repeat off',
+    )
   }
 
   sync()

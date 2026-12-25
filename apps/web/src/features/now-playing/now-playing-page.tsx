@@ -131,7 +131,7 @@ function PanelShortcuts({ onShow }: { onShow: (panel: Panel) => void }) {
       <button
         key={value}
         type="button"
-        className={buttonClasses({ variant: 'ghost', className: 'px-3' })}
+        className={buttonClasses({ variant: 'ghost', className: 'min-w-0 px-2 text-xs' })}
         onClick={() => onShow(value)}
       >
         <Icon aria-hidden="true" />
@@ -140,7 +140,7 @@ function PanelShortcuts({ onShow }: { onShow: (panel: Panel) => void }) {
     )
   })
   return (
-    <div className="mt-2 flex justify-between">
+    <div className="mt-2 flex items-center justify-between gap-1">
       {lyrics}
       <SoundShortcut />
       <FloatingWidgetShortcut />
@@ -193,7 +193,7 @@ export function NowPlayingPage() {
   }
 
   return (
-    <div className="pt-2 md:pt-4">
+    <div className="overflow-x-clip pt-2 md:pt-4">
       {/* The track's title leads the page. On phones the top bar shows the page's name. */}
       <PageTitle className="sr-only">Now playing</PageTitle>
       <div className="grid gap-8 md:grid-cols-2 md:gap-10 xl:gap-16">

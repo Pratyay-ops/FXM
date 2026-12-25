@@ -83,6 +83,7 @@ class Coordinator(
       hasTrack = entry != null,
       canSkipBack = canSkipBack,
       canSkipForward = canSkipForward,
+      repeat = repeat,
     )
   }
 
@@ -381,6 +382,21 @@ class Coordinator(
     }
   }
 
+  /**
+   * Cycles repeat mode (`OFF -> ALL -> ONE -> OFF`) from the floating rider widget and informs
+   * the web app so its queue stays in sync.
+   */
+  fun widgetCycleRepeat() {
+    val next =
+      when (repeat) {
+        Repeat.OFF -> Repeat.ALL
+        Repeat.ALL -> Repeat.ONE
+        Repeat.ONE -> Repeat.OFF
+      }
+    setRepeat(next)
+    send(Event.RepeatChanged(next))
+  }
+
   /** The device moved to another network: IP-bound URLs resolved before may now fail. */
   fun onNetworkChanged(cellular: Boolean) {
     network += 1
@@ -485,6 +501,7 @@ class Coordinator(
     if (this.repeat == repeat) return
     this.repeat = repeat
     port.setRepeatOne(repeat == Repeat.ONE)
+    onOverlayStateChanged(overlayState())
   }
 
   /** The web app acted (loaded, played, paused or sought): nothing waits for it any more. */

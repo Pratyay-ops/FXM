@@ -52,6 +52,7 @@ class FloatingWidgetController(
   private var playPauseButton: ImageButton? = null
   private var prevButton: ImageButton? = null
   private var nextButton: ImageButton? = null
+  private var repeatButton: ImageButton? = null
   private var bubbleDot: View? = null
 
   private var state: OverlayTrackState = coordinator.overlayState()
@@ -274,6 +275,7 @@ class FloatingWidgetController(
     playPauseButton = null
     prevButton = null
     nextButton = null
+    repeatButton = null
     bubbleDot = null
     active = false
   }
@@ -315,6 +317,28 @@ class FloatingWidgetController(
     nextButton?.apply {
       isEnabled = state.canSkipForward
       alpha = if (state.canSkipForward) 1f else 0.4f
+    }
+    repeatButton?.apply {
+      when (state.repeat) {
+        Repeat.OFF -> {
+          setImageResource(R.drawable.fxm_ic_repeat)
+          background = rippleCircle(COLOR_UTILITY_BG)
+          contentDescription = "Repeat off"
+          alpha = 0.65f
+        }
+        Repeat.ALL -> {
+          setImageResource(R.drawable.fxm_ic_repeat)
+          background = rippleCircle(COLOR_REPEAT_ALL_BG, strokeColor = COLOR_ACCENT, strokeDp = 1)
+          contentDescription = "Repeat playlist"
+          alpha = 1f
+        }
+        Repeat.ONE -> {
+          setImageResource(R.drawable.fxm_ic_repeat_one)
+          background = rippleCircle(COLOR_ACCENT)
+          contentDescription = "Repeat one song"
+          alpha = 1f
+        }
+      }
     }
     bubbleDot?.background =
       circleDrawable(
@@ -418,6 +442,12 @@ class FloatingWidgetController(
           ).apply { topMargin = dp(6) }
       }
 
+    repeatButton =
+      utilityButton(R.drawable.fxm_ic_repeat, "Repeat off", sizeDp = 34, paddingDp = 7) {
+        coordinator.widgetCycleRepeat()
+      }.apply {
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
+      }
     prevButton =
       transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 40, accent = false) {
         coordinator.widgetPrevious()
@@ -428,14 +458,15 @@ class FloatingWidgetController(
       }.apply {
         layoutParams =
           LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-            marginStart = dp(14)
-            marginEnd = dp(14)
+            marginStart = dp(12)
+            marginEnd = dp(12)
           }
       }
     nextButton =
       transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 40, accent = false) {
         coordinator.widgetNext()
       }
+    controls.addView(repeatButton)
     controls.addView(prevButton)
     controls.addView(playPauseButton)
     controls.addView(nextButton)
@@ -496,7 +527,7 @@ class FloatingWidgetController(
     root.addView(titleView)
 
     prevButton =
-      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 40, accent = false) {
+      transportButton(R.drawable.fxm_ic_prev, "Previous", sizeDp = 38, accent = false) {
         coordinator.widgetPrevious()
       }
     playPauseButton =
@@ -510,12 +541,19 @@ class FloatingWidgetController(
           }
       }
     nextButton =
-      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 40, accent = false) {
+      transportButton(R.drawable.fxm_ic_next, "Next", sizeDp = 38, accent = false) {
         coordinator.widgetNext()
+      }
+    repeatButton =
+      utilityButton(R.drawable.fxm_ic_repeat, "Repeat off", sizeDp = 34, paddingDp = 7) {
+        coordinator.widgetCycleRepeat()
+      }.apply {
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { topMargin = dp(6) }
       }
     root.addView(prevButton)
     root.addView(playPauseButton)
     root.addView(nextButton)
+    root.addView(repeatButton)
 
     return root
   }
@@ -798,7 +836,7 @@ class FloatingWidgetController(
     private const val PREFS_NAME = "fxm_floating_widget"
     private const val KEY_LAYOUT = "layout"
     private const val EDGE_MARGIN_DP = 10
-    private const val HORIZONTAL_WIDTH_DP = 232
+    private const val HORIZONTAL_WIDTH_DP = 248
     private const val VERTICAL_WIDTH_DP = 76
     private const val BUBBLE_SIZE_DP = 48
 
@@ -807,6 +845,7 @@ class FloatingWidgetController(
     private val COLOR_TEXT_MUTED = Color.parseColor("#B4B8C5")
     private val COLOR_CONTROL_BG = Color.parseColor("#2BFFFFFF")
     private val COLOR_UTILITY_BG = Color.parseColor("#1AFFFFFF")
+    private val COLOR_REPEAT_ALL_BG = Color.parseColor("#556366F1")
     private val COLOR_RIPPLE = Color.parseColor("#44FFFFFF")
     private val COLOR_ACCENT = Color.parseColor("#6366F1")
     private val COLOR_MUTED = Color.parseColor("#6B7280")
