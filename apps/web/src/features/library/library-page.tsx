@@ -113,7 +113,6 @@ function PlaylistsPanel({ onCreate }: { onCreate: () => void }) {
   const unfollow = useUnfollow()
   if (live.status !== 'ready') return <LiveState live={live} />
   const { items, undo } = live.data
-  const own = items.filter((item) => item.origin === 'local' && !item.system).length
   return (
     <div className="space-y-6">
       <PlaylistList
@@ -121,7 +120,7 @@ function PlaylistsPanel({ onCreate }: { onCreate: () => void }) {
         undo={undo}
         actions={{ rename: dialogs.rename, remove: dialogs.remove, unfollow }}
       />
-      {own === 0 && (
+      {items.length === 0 && (
         <EmptyState
           icon={ListMusic}
           title="Make your first playlist"
@@ -496,26 +495,43 @@ export function LibraryPage() {
 
   return (
     <div className="space-y-6 pt-2 md:pt-4">
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3 md:justify-end">
         <PageTitle hideOnPhone className="mr-auto">
           Your library
         </PageTitle>
-        <button type="button" className={buttonClasses()} onClick={dialogs.create}>
-          <Plus aria-hidden="true" />
-          New playlist
-        </button>
-        <button
-          type="button"
-          className={buttonClasses({ variant: 'secondary' })}
-          onClick={() => setBackup(true)}
-        >
-          <ArchiveRestore aria-hidden="true" />
-          Backup
-        </button>
-        <Link to="/import" className={buttonClasses({ variant: 'secondary' })}>
-          <FileInput aria-hidden="true" />
-          Import
-        </Link>
+        <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-3">
+          <button
+            type="button"
+            className={buttonClasses({
+              className: 'flex-1 px-3! text-xs! sm:flex-none sm:px-5! sm:text-sm!',
+            })}
+            onClick={dialogs.create}
+          >
+            <Plus aria-hidden="true" />
+            New playlist
+          </button>
+          <button
+            type="button"
+            className={buttonClasses({
+              variant: 'secondary',
+              className: 'px-3.5! text-xs! sm:px-5! sm:text-sm!',
+            })}
+            onClick={() => setBackup(true)}
+          >
+            <ArchiveRestore aria-hidden="true" />
+            Backup
+          </button>
+          <Link
+            to="/import"
+            className={buttonClasses({
+              variant: 'secondary',
+              className: 'px-3.5! text-xs! sm:px-5! sm:text-sm!',
+            })}
+          >
+            <FileInput aria-hidden="true" />
+            Import
+          </Link>
+        </div>
       </div>
       <Tabs
         label="Library"

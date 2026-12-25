@@ -76,7 +76,9 @@ describe('Library page', { timeout: 30_000 }, () => {
     renderApp('/library')
     const list = await main().findByRole('list', { name: 'Your playlists' })
     await waitFor(() => expect(rowNames(list)).toEqual(['Liked songs', 'Downloads']))
-    expect(main().getByRole('heading', { name: 'Make your first playlist' })).toBeInTheDocument()
+    expect(
+      main().queryByRole('heading', { name: 'Make your first playlist' }),
+    ).not.toBeInTheDocument()
   })
 
   it('creates a playlist, opens it and lists it in the sidebar', async () => {
