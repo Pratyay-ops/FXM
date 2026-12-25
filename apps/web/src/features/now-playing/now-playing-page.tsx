@@ -131,7 +131,10 @@ function PanelShortcuts({ onShow }: { onShow: (panel: Panel) => void }) {
       <button
         key={value}
         type="button"
-        className={buttonClasses({ variant: 'ghost', className: 'min-w-0 px-2 text-xs' })}
+        className={buttonClasses({
+          variant: 'ghost',
+          className: 'min-w-0 gap-1.5! px-2! text-xs! [&_svg]:size-4!',
+        })}
         onClick={() => onShow(value)}
       >
         <Icon aria-hidden="true" />

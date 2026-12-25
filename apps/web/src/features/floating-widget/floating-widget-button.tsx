@@ -77,7 +77,7 @@ export function FloatingWidgetShortcut() {
       aria-pressed={active}
       className={buttonClasses({
         variant: 'ghost',
-        className: 'relative min-w-touch px-2 text-xs max-[359px]:px-0',
+        className: 'relative min-w-touch gap-1.5! px-2! text-xs! max-[359px]:px-0! [&_svg]:size-4!',
       })}
       onClick={() => void toggleFloatingWidget()}
     >

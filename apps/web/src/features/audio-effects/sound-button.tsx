@@ -61,8 +61,8 @@ export function SoundShortcut({ className }: { className?: string }) {
       className={buttonClasses({
         variant: 'ghost',
         className: cn(
-          'relative min-w-touch px-2 text-xs',
-          changes.rate === 1 ? 'max-[359px]:px-0' : 'max-[359px]:px-2',
+          'relative min-w-touch gap-1.5! px-2! text-xs! [&_svg]:size-4!',
+          changes.rate === 1 ? 'max-[359px]:px-0!' : 'max-[359px]:px-1.5!',
           // `!`: over the ghost variant's own colours (`cn` doesn't merge classes).
           changes.changed &&
             'text-accent! after:absolute after:bottom-0.5 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-accent hover:text-accent!',
