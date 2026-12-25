@@ -307,7 +307,10 @@ class Coordinator(
       checkFreshness()
       onControlsChanged()
     }
-    queueState()
+    // Emit State synchronously right after Transition so the web app sees the new entry ID and
+    // playing status immediately during adopt() instead of waiting for a deferred tick.
+    send(Event.State(state()))
+    onOverlayStateChanged(overlayState())
   }
 
   /** Media3's playback state or `isPlaying` changed. */
@@ -355,6 +358,25 @@ class Coordinator(
 
   /** The notification, lock screen, a headset or Bluetooth asked for the previous entry. */
   fun onSystemPrevious() = systemCommand(SystemCommand.PREVIOUS)
+
+  /**
+   * Resumes playback from the floating rider widget after short or long pauses, rewinding ended
+   * entries and re-preparing idle/errored ones so tapping Play works without opening the app.
+   */
+  fun widgetPlay() {
+    webAppActed()
+    val index = port.currentIndex
+    if (index < 0) return
+    if (port.state == PlaybackState.ENDED) {
+      port.seekTo(index, 0)
+    }
+    if (port.state == PlaybackState.IDLE || error != null) {
+      error = null
+      port.prepare()
+    }
+    port.setPlayWhenReady(true)
+    queueState()
+  }
 
   /**
    * Instant skip for the floating rider widget: skips straight to the next queued slot in ExoPlayer
@@ -583,7 +605,8 @@ class Coordinator(
     send(Event.Transition(from, slots[0].entry.id, TransitionReason.SKIP))
     checkFreshness()
     onControlsChanged()
-    queueState()
+    send(Event.State(state()))
+    onOverlayStateChanged(overlayState())
     return true
   }
 

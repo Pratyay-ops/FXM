@@ -1,6 +1,8 @@
 package io.github.pratyayops.fxm.player
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
@@ -40,6 +42,7 @@ import android.widget.TextView
 class FloatingWidgetController(
   private val context: Context,
   private val coordinator: Coordinator,
+  private val onBeforePlay: () -> Unit = {},
 ) {
   private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -350,7 +353,11 @@ class FloatingWidgetController(
 
   private fun buildExpandedView(layout: ResolvedWidgetLayout, exactWidthPx: Int): DragFrameLayout {
     val container =
-      DragFrameLayout(context, isBubble = false).apply {
+      DragFrameLayout(
+        context,
+        isBubble = false,
+        onTap = { openFxmApp() },
+      ).apply {
         layoutParams =
           FrameLayout.LayoutParams(exactWidthPx, FrameLayout.LayoutParams.WRAP_CONTENT)
         background =
@@ -389,6 +396,8 @@ class FloatingWidgetController(
     val textCol =
       LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
+        background = rippleRounded(cornerDp = 8)
+        isClickable = true
         layoutParams =
           LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = dp(4)
@@ -513,6 +522,8 @@ class FloatingWidgetController(
         gravity = Gravity.CENTER
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+        background = rippleRounded(cornerDp = 6)
+        isClickable = true
         layoutParams =
           LinearLayout.LayoutParams(
             dp(VERTICAL_WIDTH_DP - 10),
@@ -564,7 +575,7 @@ class FloatingWidgetController(
       DragFrameLayout(
         context,
         isBubble = true,
-        onBubbleTap = {
+        onTap = {
           collapsed = false
           rebuildAndPosition()
         },
@@ -645,7 +656,7 @@ class FloatingWidgetController(
   private inner class DragFrameLayout(
     context: Context,
     private val isBubble: Boolean,
-    private val onBubbleTap: (() -> Unit)? = null,
+    private val onTap: (() -> Unit)? = null,
   ) : FrameLayout(context) {
     private var downRawX = 0f
     private var downRawY = 0f
@@ -742,8 +753,8 @@ class FloatingWidgetController(
             runCatching { windowManager.updateViewLayout(this, params) }
             val norm = FloatingWidgetLayout.toNormalized(finalPos, width, height, bounds, margin)
             saveNormalizedPosition(currentOrientation(), isBubble, norm)
-          } else if (isBubble && event.actionMasked == MotionEvent.ACTION_UP) {
-            onBubbleTap?.invoke()
+          } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+            onTap?.invoke()
           }
           dragging = false
           return true
@@ -768,13 +779,49 @@ class FloatingWidgetController(
       openFxmApp()
       return
     }
-    if (state.playing) coordinator.pause() else coordinator.play()
+    if (state.playing) {
+      coordinator.pause()
+    } else {
+      onBeforePlay()
+      coordinator.widgetPlay()
+    }
   }
 
   private fun openFxmApp() {
     val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
-    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    runCatching { context.startActivity(launch) }
+    launch.addFlags(
+      Intent.FLAG_ACTIVITY_NEW_TASK or
+        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+    )
+    val sent =
+      runCatching {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val pi =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val options =
+              ActivityOptions.makeBasic().apply {
+                if (Build.VERSION.SDK_INT >= 36) {
+                  setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS,
+                  )
+                } else {
+                  @Suppress("DEPRECATION")
+                  setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                  )
+                }
+              }
+            PendingIntent.getActivity(context, OPEN_APP_REQUEST_CODE, launch, flags, options.toBundle())
+          } else {
+            PendingIntent.getActivity(context, OPEN_APP_REQUEST_CODE, launch, flags)
+          }
+        pi.send()
+        true
+      }.getOrDefault(false)
+    if (!sent) {
+      runCatching { context.startActivity(launch) }
+    }
   }
 
   private fun circleDrawable(
@@ -798,6 +845,16 @@ class FloatingWidgetController(
       circleDrawable(fillColor, strokeColor, strokeDp),
       circleDrawable(Color.WHITE),
     )
+
+  private fun rippleRounded(cornerDp: Int): RippleDrawable {
+    val mask =
+      GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(cornerDp).toFloat()
+        setColor(Color.WHITE)
+      }
+    return RippleDrawable(ColorStateList.valueOf(COLOR_RIPPLE), null, mask)
+  }
 
   private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
 
@@ -835,6 +892,7 @@ class FloatingWidgetController(
   companion object {
     private const val PREFS_NAME = "fxm_floating_widget"
     private const val KEY_LAYOUT = "layout"
+    private const val OPEN_APP_REQUEST_CODE = 1001
     private const val EDGE_MARGIN_DP = 10
     private const val HORIZONTAL_WIDTH_DP = 248
     private const val VERTICAL_WIDTH_DP = 76

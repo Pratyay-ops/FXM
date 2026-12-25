@@ -512,4 +512,36 @@ class CoordinatorTest {
     assertEquals(listOf("repeatOne false", "repeatOne true", "repeatOne false"), port.ops)
     assertEquals(Event.RepeatChanged(Repeat.OFF), link.notices.last())
   }
+
+  @Test
+  fun `widgetPlay prepares idle entries, rewinds ended entries, and recovers after errors`() {
+    coordinator.attach(link)
+    coordinator.load(testEntry("a"), 0, listOf(testEntry("b")), false, Repeat.OFF)
+    scheduler.runDue()
+    port.ops.clear()
+
+    // IDLE: calls prepare() before playing
+    port.state = PlaybackState.IDLE
+    coordinator.widgetPlay()
+    assertEquals(listOf("prepare", "play"), port.ops)
+    assertTrue(port.playWhenReady)
+
+    // ENDED: rewinds to 0 before playing
+    port.ops.clear()
+    port.state = PlaybackState.ENDED
+    port.position = 180_000
+    coordinator.widgetPlay()
+    assertEquals(listOf("seek 0 0", "play"), port.ops)
+    assertTrue(port.playWhenReady)
+
+    // After an error: clears error, calls prepare(), and plays
+    port.ops.clear()
+    port.state = PlaybackState.READY
+    port.fail(coordinator, forbidden)
+    port.ops.clear()
+    coordinator.widgetPlay()
+    assertEquals(listOf("prepare", "play"), port.ops)
+    assertNull(coordinator.session().error)
+    assertTrue(port.playWhenReady)
+  }
 }
