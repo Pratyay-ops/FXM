@@ -143,22 +143,27 @@ function Mp3BitrateRow() {
  */
 export function DownloadsSection({
   capabilities,
-  conversions = RELEASED.conversions,
+  conversions,
 }: {
   capabilities: NetworkCapabilities
-  /** Whether saving converts (stage 4.2). Default: `RELEASED.conversions`. */
+  /**
+   * Whether saving converts (stage 4.2). Default: `RELEASED.conversions && platform !== 'android'`
+   * (the APK does not bundle the ffmpeg core).
+   */
   conversions?: boolean
 }) {
   const stored = useQualityStore((state) => state.prefs.download.format)
   const saveFile = useQualityStore((state) => state.downloads.saveFile)
   const destination = useSaveDestination()
-  const format = effectiveDownloadFormat(stored, conversions)
+  const platform = useConnection((state) => state.platform)
+  const effectiveConversions = conversions ?? (RELEASED.conversions && platform !== 'android')
+  const format = effectiveDownloadFormat(stored, effectiveConversions)
   const use: DownloadFormatUse =
     destination === 'none' ? 'none' : saveFile ? 'download' : 'save-later'
   return (
     <SettingsSection title="Downloads">
       <SaveFileRow />
-      <DownloadFormatRow capabilities={capabilities} conversions={conversions} use={use} />
+      <DownloadFormatRow capabilities={capabilities} conversions={effectiveConversions} use={use} />
       {format === 'mp3' && <Mp3BitrateRow />}
     </SettingsSection>
   )

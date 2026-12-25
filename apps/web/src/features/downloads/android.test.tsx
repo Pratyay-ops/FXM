@@ -1,15 +1,32 @@
+import { createInProcessConverter } from '@fxm/convert/testing'
 import { formatId, type Track } from '@fxm/core'
 import { downloadId, newDownloadRecord } from '@fxm/downloads'
 import { FAKE_DOWNLOADS_FOLDER } from '@fxm/downloads/testing'
-import { renderHook, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setUpAndroidDeviceSaver } from '../../app/services/android'
 import { track } from '../../test/library-fixtures'
 import { renderApp } from '../../test/render'
+import { INITIAL_CONNECTION, useConnection } from '../connect/connection'
+import { setLyricsProvider } from '../lyrics/lyrics-source'
 import { useFeedbackStore } from '../search/feedback'
-import { downloadTracks, NOTIFICATIONS_ASKED_KEY, saveDownloadToMusic } from './actions'
+import { useQualityStore } from '../settings/quality-store'
+import {
+  downloadTracks,
+  NOTIFICATIONS_ASKED_KEY,
+  requestDownload,
+  saveDownloadToMusic,
+} from './actions'
 import { useSaveMenuItem, useSaveToMusicMenuItem } from './menu'
 import { getDownloads, getOfflineStore, startDownloads } from './runtime'
+import { fileSavingAvailable } from './save/device'
+import { setConverter, setDeviceSaver } from './save/save'
 import { fakeMediaUrl, setupDownloads } from './testing'
+
+afterEach(() => {
+  setDeviceSaver(undefined)
+  useConnection.setState(INITIAL_CONNECTION, true)
+})
 
 const main = () => within(screen.getByRole('main'))
 const feedback = () => useFeedbackStore.getState().message
@@ -123,6 +140,34 @@ describe('downloads in the Android app', () => {
     expect(main().getByText(/FXM keeps these downloads until you remove them/)).toBeInTheDocument()
     expect(main().queryByText(/Your browser/)).toBeNull()
     expect(main().queryByRole('button', { name: 'Keep my downloads' })).toBeNull()
+  })
+
+  it('registers the Android device saver so Download saves files without the offline-only warning', async () => {
+    const { plugin } = await setupDownloads({ android: true })
+    setConverter(createInProcessConverter())
+    setLyricsProvider({ id: 'fake', getLyrics: async () => null })
+    useConnection.setState({ platform: 'android' })
+    expect(setUpAndroidDeviceSaver({ plugin })).toBe(true)
+    expect(fileSavingAvailable('android')).toBe(true)
+
+    const { user } = renderApp('/library?tab=downloads')
+    act(() => requestDownload([track(1)]))
+    const dialog = await screen.findByRole('dialog', { name: 'Download' })
+    const formats = await within(dialog).findByRole('group', { name: 'Format' })
+    expect(within(formats).getAllByRole('radio')).toHaveLength(1)
+    expect(within(formats).getByRole('radio', { name: /Original/ })).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Download' }))
+    await waitFor(() => expect(plugin?.savedFiles).toHaveLength(1))
+    expect(plugin?.savedFiles[0]).toMatchObject({
+      fileName: 'Artist 1 - Song 1.mka',
+      mimeType: 'audio/x-matroska',
+    })
+    expect(feedback()).not.toContain('Saving files isn’t available here')
+
+    // With Save a file turned off, downloads offline only with no warning.
+    useQualityStore.getState().setSaveFile(false)
+    act(() => requestDownload([track(2)]))
+    await waitFor(() => expect(feedback()).toBe('Downloading “Song 2”'))
   })
 })
 

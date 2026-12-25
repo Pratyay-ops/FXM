@@ -17,6 +17,7 @@ import com.getcapacitor.WebViewListener
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import org.json.JSONArray
@@ -48,6 +49,7 @@ class FxmDownloadsPlugin : Plugin() {
   private val main = Handler(Looper.getMainLooper())
   private lateinit var worker: ExecutorService
   private lateinit var files: DownloadFiles
+  private lateinit var saves: StagedSaves
   private lateinit var background: BackgroundDownloads
 
   /** The page that writes now: its writers are closed when it goes away. */
@@ -68,6 +70,7 @@ class FxmDownloadsPlugin : Plugin() {
     val shared = shared(context.applicationContext)
     worker = shared.worker
     files = shared.files
+    saves = shared.saves
     background = shared.background
     bridge.addWebViewListener(pages)
   }
@@ -230,6 +233,78 @@ class FxmDownloadsPlugin : Plugin() {
     }
   }
 
+  // --- Save to device (staged chunked saves to Music/FXM) --------------------------------------
+
+  /** Starts a staged save for `fileName` and `mimeType`, resolving with `{ id, fileName }`. */
+  @PluginMethod
+  fun saveBegin(call: PluginCall) {
+    val fileName = call.getString("fileName")
+    val mimeType = call.getString("mimeType")
+    if (fileName.isNullOrBlank() || mimeType.isNullOrBlank()) {
+      bad(call, "fileName and mimeType are required")
+      return
+    }
+    if (ExportFormats.forFile(fileName, mimeType) == null) {
+      bad(call, "This file format can't be saved to Music")
+      return
+    }
+    if (Build.VERSION.SDK_INT < 29 && getPermissionState(MUSIC_FOLDER) != PermissionState.GRANTED) {
+      requestPermissionForAlias(MUSIC_FOLDER, call, "saveBeginAnswered")
+      return
+    }
+    val owner = page
+    io(call) {
+      val started = saves.begin(fileName, mimeType, owner)
+      JSObject().put("id", started.id).put("fileName", started.fileName)
+    }
+  }
+
+  @PermissionCallback
+  private fun saveBeginAnswered(call: PluginCall) {
+    if (getPermissionState(MUSIC_FOLDER) != PermissionState.GRANTED) {
+      call.reject("FXM may not save to the Music folder", DownloadFiles.DENIED)
+      return
+    }
+    saveBegin(call)
+  }
+
+  /** Writes a base64 chunk to staged save `id` at `offset`, resolving with `{ size }`. */
+  @PluginMethod
+  fun saveWrite(call: PluginCall) {
+    val id = saveId(call) ?: return
+    val offset = whole(call, "offset") ?: return
+    val data = call.getString("data")
+    if (data == null) return bad(call, "data is missing")
+    io(call) {
+      val bytes =
+        try {
+          Base64.decode(data, Base64.DEFAULT)
+        } catch (e: IllegalArgumentException) {
+          throw DownloadFileException(DownloadFiles.BAD_REQUEST, "data is not base64")
+        }
+      JSObject().put("size", saves.write(id, offset, bytes))
+    }
+  }
+
+  /** Finishes staged save `id`: publishes to Music/FXM if `keep`, or discards otherwise. */
+  @PluginMethod
+  fun saveEnd(call: PluginCall) {
+    val id = saveId(call) ?: return
+    val keep = call.getBoolean("keep", false) ?: false
+    val folder = if (Build.VERSION.SDK_INT >= 29) MediaStoreMusicFolder(context.contentResolver) else LegacyMusicFolder(context)
+    io(call) {
+      val exported = saves.end(id, keep, folder)
+      if (exported == null) {
+        JSObject()
+      } else {
+        JSObject()
+          .put("uri", exported.uri)
+          .put("path", exported.path)
+          .put("fileName", exported.path.substringAfterLast('/'))
+      }
+    }
+  }
+
   // --- Background ------------------------------------------------------------------------------
 
   /**
@@ -278,7 +353,10 @@ class FxmDownloadsPlugin : Plugin() {
   private fun pageGone() {
     val gone = page
     page = Any()
-    worker.execute { files.closeOwnedBy(gone) }
+    worker.execute {
+      files.closeOwnedBy(gone)
+      saves.closeOwnedBy(gone)
+    }
     main.post { background.pageGone() }
   }
 
@@ -315,6 +393,15 @@ class FxmDownloadsPlugin : Plugin() {
     return handle
   }
 
+  private fun saveId(call: PluginCall): String? {
+    val id = call.getString("id")
+    if (id.isNullOrEmpty() || id.length > MAX_HANDLE_CHARS) {
+      bad(call, "A save id is missing")
+      return null
+    }
+    return id
+  }
+
   /** A whole, non-negative number of [name] up to JavaScript's safe integers. */
   private fun whole(call: PluginCall, name: String): Long? {
     val value = call.data.opt(name) as? Number
@@ -344,7 +431,12 @@ class FxmDownloadsPlugin : Plugin() {
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991.0
 
     /** What every plugin of the process shares. */
-    private class Shared(val worker: ExecutorService, val files: DownloadFiles, val background: BackgroundDownloads)
+    private class Shared(
+      val worker: ExecutorService,
+      val files: DownloadFiles,
+      val saves: StagedSaves,
+      val background: BackgroundDownloads,
+    )
 
     private var shared: Shared? = null
 
@@ -357,6 +449,7 @@ class FxmDownloadsPlugin : Plugin() {
     private fun shared(context: android.content.Context): Shared {
       shared?.let { return it }
       val files = DownloadFiles(DownloadFiles.directory(context))
+      val saves = StagedSaves(File(context.cacheDir, "fxm-saves"))
       val main = Handler(Looper.getMainLooper())
       val background =
         BackgroundDownloads(
@@ -370,7 +463,7 @@ class FxmDownloadsPlugin : Plugin() {
         )
       DownloadService.controller = background
       val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "fxm-downloads").apply { isDaemon = true } }
-      return Shared(worker, files, background).also { shared = it }
+      return Shared(worker, files, saves, background).also { shared = it }
     }
   }
 }

@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/app'
 import { createAppRouter } from './app/router'
+import { setUpAndroidDeviceSaver } from './app/services/android'
 import { markConnecting } from './app/services/connecting'
 import {
   connectDesktopNotices,
@@ -60,6 +61,8 @@ async function start(): Promise<void> {
   ])
   // Settings → About shows the third-party notices that desktop releases carry (stage 7.5).
   connectDesktopNotices()
+  // In the Android app, save files to Music/FXM through FxmDownloads from the first render.
+  setUpAndroidDeviceSaver()
 
   createRoot(container).render(
     <StrictMode>

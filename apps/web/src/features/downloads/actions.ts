@@ -182,6 +182,13 @@ export async function resumeAllDownloads(): Promise<void> {
     .catch(() => undefined)
 }
 
+/** Reorders the pending download queue to match `ids`. */
+export async function reorderDownloads(ids: readonly string[]): Promise<void> {
+  await getDownloads()
+    .manager.reorder(ids)
+    .catch(() => undefined)
+}
+
 /**
  * In the Android app, saves a copy of the finished download of `track` to Music/FXM, where every
  * music app finds it. Call it from the click: on Android 9 and older the app asks for the

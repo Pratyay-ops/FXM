@@ -123,6 +123,28 @@ export interface FxmDownloadsPlugin {
    */
   exportToMusic(options: FxmDownloadsExport): Promise<{ uri: string; path: string }>
   /**
+   * Starts a staged "Save to device" copy destined for Music/FXM (asking for the permission it
+   * needs on Android 9 and older): returns its session `id` and normalized `fileName`.
+   */
+  saveBegin(options: {
+    readonly fileName: string
+    readonly mimeType: string
+  }): Promise<{ id: string; fileName: string }>
+  /** Writes a base64 chunk to staged save `id` at `offset`; resolves with the staged size. */
+  saveWrite(options: {
+    readonly id: string
+    readonly offset: number
+    readonly data: string
+  }): Promise<{ size: number }>
+  /**
+   * Finishes staged save `id`: publishes to Music/FXM when `keep` is true (resolving with its
+   * `uri`, `path`, and final `fileName`), or discards it otherwise.
+   */
+  saveEnd(options: {
+    readonly id: string
+    readonly keep: boolean
+  }): Promise<{ uri?: string; path?: string; fileName?: string }>
+  /**
    * Reports the download queue: the foreground service runs while it has work. Resolves with
    * whether it `running`, and the state of the notification permission.
    */
@@ -146,6 +168,9 @@ const PLUGIN_METHODS = [
   'remove',
   'list',
   'exportToMusic',
+  'saveBegin',
+  'saveWrite',
+  'saveEnd',
   'setBackground',
   'requestNotifications',
 ]

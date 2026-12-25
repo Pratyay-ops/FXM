@@ -4,6 +4,7 @@ import { type DownloadRecord, downloadId } from '@fxm/downloads'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { buttonClasses } from '../../../components/ui/button'
 import { RELEASED } from '../../connect/config'
+import { useConnection } from '../../connect/connection'
 import { countLabel } from '../../library/format'
 import { showStatus } from '../../library/status'
 import { Dialog, DialogActions } from '../../library/ui/dialog'
@@ -597,16 +598,18 @@ function useDescription(request: DownloadDialogRequest | null): string | undefin
 export function DownloadDialog({
   request,
   onClose,
-  conversions = RELEASED.conversions,
+  conversions,
 }: {
   request: DownloadDialogRequest | null
   onClose: () => void
   /**
    * Whether other formats than the original are offered (stage 4.2). Default:
-   * `RELEASED.conversions`.
+   * `RELEASED.conversions && platform !== 'android'` (the APK does not bundle the ffmpeg core).
    */
   conversions?: boolean
 }) {
+  const platform = useConnection((state) => state.platform)
+  const effectiveConversions = conversions ?? (RELEASED.conversions && platform !== 'android')
   const description = useDescription(request)
   return (
     <Dialog
@@ -616,7 +619,7 @@ export function DownloadDialog({
       description={description}
     >
       {request !== null && (
-        <DownloadForm request={request} onClose={onClose} conversions={conversions} />
+        <DownloadForm request={request} onClose={onClose} conversions={effectiveConversions} />
       )}
     </Dialog>
   )

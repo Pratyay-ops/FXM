@@ -1053,4 +1053,60 @@ describe('stopping', () => {
     expect(h.server.requests).toHaveLength(0)
     expect((await h.record(track))?.status).toBe('queued')
   })
+
+  it('reorders queued downloads so the manager starts them in the new order', async () => {
+    const h = setup({ concurrency: 1 })
+    const a = song('a')
+    const b = song('b')
+    const c = song('c')
+    const d = song('d')
+    for (const track of [a, b, c, d]) h.serve(track, 1000)
+    await h.manager.enqueueAll([a, b, c])
+    await h.manager.reorder([downloadId(c), downloadId(a), 'missing-id'])
+    expect((await h.manager.list()).map((r) => r.id)).toEqual([
+      downloadId(c),
+      downloadId(a),
+      downloadId(b),
+    ])
+    // A newly enqueued track lands after the reordered ones.
+    await h.manager.enqueue(d)
+    expect((await h.manager.list()).map((r) => r.id)).toEqual([
+      downloadId(c),
+      downloadId(a),
+      downloadId(b),
+      downloadId(d),
+    ])
+    const started: string[] = []
+    const orig = h.resolver.handler
+    h.resolver.handler = (track, request, call) => {
+      started.push(downloadId(track))
+      return orig(track, request, call)
+    }
+    await h.manager.start()
+    await h.manager.idle()
+    expect(started).toEqual([downloadId(c), downloadId(a), downloadId(b), downloadId(d)])
+  })
+
+  it('reorders mixed pending statuses without affecting completed downloads', async () => {
+    const h = setup({ concurrency: 1 })
+    const done = song('done')
+    const a = song('a')
+    const b = song('b')
+    const c = song('c')
+    for (const track of [done, a, b, c]) h.serve(track, 1000)
+    await h.manager.start()
+    await h.manager.enqueue(done)
+    await h.manager.idle()
+    h.network.set(false)
+    await h.manager.enqueueAll([a, b, c])
+    await h.manager.pause(downloadId(b))
+    await h.manager.reorder([downloadId(b), downloadId(c), downloadId(done), downloadId(a)])
+    const list = await h.manager.list()
+    expect(list.filter((r) => r.status !== 'completed').map((r) => r.id)).toEqual([
+      downloadId(b),
+      downloadId(c),
+      downloadId(a),
+    ])
+    expect(list.find((r) => r.id === downloadId(done))?.status).toBe('completed')
+  })
 })
