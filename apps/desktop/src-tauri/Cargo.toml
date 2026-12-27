@@ -110,7 +110,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 # it ("glib stays at 0.18" in ../README.md). libloading is newer than the 0.7 that tray-icon's
 # libappindicator uses, which costs a second copy of one small crate.
 [target.'cfg(target_os = "linux")'.dependencies]
-gio = "0.18.4"
+gio = "0.22.11"
 libloading = "0.9.0"
 
 [features]
