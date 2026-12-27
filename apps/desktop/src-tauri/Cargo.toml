@@ -71,7 +71,7 @@ tauri-plugin-window-state = "2.5.0"
 # (src/updater.rs). Both are the plugin's own: minisign-verify is its signature check. base64
 # also decodes the bytes of a download, which the web app sends as base64 (src/downloads.rs,
 # stage 7.4): the isolation hook refuses byte payloads, so no command takes bytes.
-base64 = "0.22.1"
+base64 = "0.23.1"
 minisign-verify = "0.3.0"
 # The readable audio path (stage 7.6, src/media.rs): decodes the stream URL in the path of the
 # fxm-media: scheme, which Tauri's convertFileSrc percent-encodes. Already in the dependency tree
