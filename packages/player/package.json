@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@fxm/core": "workspace:*",
-    "googlevideo": "^4.1.1"
+    "googlevideo": "^5.2.0"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4"
