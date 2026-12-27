@@ -17,10 +17,10 @@
     "@fxm/core": "workspace:*",
     "@fxm/platform": "workspace:*",
     "@fxm/sources": "workspace:*",
-    "@noble/hashes": "^2.4.0"
+    "@noble/hashes": "^2.5.0"
   },
   "devDependencies": {
-    "playwright-core": "^1.65.2",
-    "rolldown": "1.2.13"
+    "playwright-core": "^1.66.0",
+    "rolldown": "1.5.0"
   }
 }
