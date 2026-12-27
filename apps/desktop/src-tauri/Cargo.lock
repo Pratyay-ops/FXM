@@ -1383,7 +1383,7 @@ dependencies = [
 name = "fxm"
 version = "0.0.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "block2",
  "dispatch2",
  "gio",
